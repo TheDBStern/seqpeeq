@@ -6,6 +6,32 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Zoomed out in a BAM with MD tags and no reference, reads without an MD tag now count towards depth, deletions and
+  insertions, and their bases are compared with the reference base other reads' MD tags give. The mismatch rate is
+  taken only over positions whose reference base is known.
+- The allele readout counts reads with an `N` or another ambiguity code apart, as `N`. Where the reference base is
+  unknown or `N`, it lists each base with its share.
+- Messages that list tips without a sequence name an unnamed tip `(unnamed)`.
+- Zoomed-out BAM windows are ready sooner: each read is walked once, not twice, for the coverage colors and its ticks.
+
+### Fixed
+
+- An `N` in the reference no longer makes every read base there a mismatch, and an ambiguity code in a read (`R`,
+  `Y`…) is no longer one either, so the coverage colors, read ticks and mismatch rate agree.
+- The allele readout no longer counts reads with an `N` as showing the reference base.
+- An insertion's share can no longer pass 100%: one just after a read's last aligned base or before a spliced gap was
+  counted at a position the read does not cover.
+- A deletion begun before the reads in view is no longer counted again as a new one, which raised indels per kb.
+- The status line no longer says `no reference (bam ref FILE)` while no reads are loaded, for a BAM with MD tags.
+- An unnamed tip no longer takes the sequence of a header that starts with a space, or of an empty header, when
+  linking, extracting or pruning.
+- `a` on a clade follows a replayed log's rule for matching tips to sequences, as the session's own link and prune
+  commands do.
+- `msa rename --tree` on a sequence matched by its ID logs its whole old name in its `# was:` note, not its ID, and
+  a rename of the description alone no longer adds an empty step to the tree's undo history.
+
 ## [0.5.0] - 2026-11-26
 
 ### Added
