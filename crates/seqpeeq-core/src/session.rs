@@ -3351,11 +3351,17 @@ mod tests {
         let mut s = opened(&dir, &["sp.fa", "u.nwk"]);
         let out = ex_in(&mut s, &dir, "tree link {}/sp.fa").unwrap();
         assert!(
-            out.message.contains("1 of 2 tips have a sequence"),
+            out.message
+                .contains("1 of 2 tips have a sequence; tips without one: (unnamed);"),
             "{}",
             out.message
         );
-        ex_in(&mut s, &dir, "tree extract --out {}/s.nwk --seqs {}/s.fa").unwrap();
+        let out = ex_in(&mut s, &dir, "tree extract --out {}/s.nwk --seqs {}/s.fa").unwrap();
+        assert!(
+            out.message.ends_with("1 tip has no sequence: (unnamed)"),
+            "{}",
+            out.message
+        );
         assert_eq!(fs::read_to_string(dir.join("s.fa")).unwrap(), ">x\nCCCC\n");
     }
 
