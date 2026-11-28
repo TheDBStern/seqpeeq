@@ -236,6 +236,13 @@ impl Tally {
         for read in reads.iter().filter(|r| r.counts()) {
             let mut last_deleted = None;
             any |= walk(read, reference, |pos, r, base, edit| {
+                // Noted even outside the stretch, so that a deletion begun
+                // before it is not counted as a new one at its start.
+                let continues =
+                    edit == Some(Edit::Deleted) && last_deleted == Some(pos.wrapping_sub(1));
+                if edit == Some(Edit::Deleted) {
+                    last_deleted = Some(pos);
+                }
                 let Some(i) = t.index(pos) else {
                     return;
                 };
@@ -253,10 +260,9 @@ impl Tally {
                     }
                     Some(Edit::Deleted) => {
                         t.deleted[i] += 1;
-                        if last_deleted != Some(pos.wrapping_sub(1)) {
+                        if !continues {
                             t.deletion_starts[i] += 1;
                         }
-                        last_deleted = Some(pos);
                     }
                     Some(Edit::Inserted) => t.inserted[i] += 1,
                 }
@@ -600,6 +606,19 @@ mod tests {
         assert_eq!(t.counts(4), None);
         assert_eq!(t.counts(9), None);
         assert_eq!(t.counts(5).unwrap().aligned, 5);
+    }
+
+    #[test]
+    fn a_deletion_begun_before_the_tally_is_not_a_new_one() {
+        let rs = reads(5, |_| {
+            read(1, &[('M', 3), ('D', 3), ('M', 14)], &"A".repeat(17), None)
+        });
+        let inside = Tally::of(&rs, Some(REF), 5, 20).unwrap();
+        assert_eq!(inside.counts(5).unwrap().deleted, 5);
+        assert_eq!(inside.summary(5, 20).unwrap().indels_per_kb, 0.0);
+        let whole = Tally::of(&rs, Some(REF), 1, 20).unwrap();
+        let s = whole.summary(1, 20).unwrap();
+        assert!((s.indels_per_kb - 5_000.0 / 85.0).abs() < 1e-9, "{s:?}");
     }
 
     #[test]
