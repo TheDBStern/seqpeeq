@@ -60,8 +60,9 @@ fn walk(
         (None, Some(m)) => m.get(&pos).copied(),
         (None, None) => None,
     };
-    for piece in read.pieces() {
-        match piece {
+    let pieces = read.pieces();
+    for (k, piece) in pieces.iter().enumerate() {
+        match *piece {
             Piece::Base { pos, base } => {
                 let r = ref_at(pos);
                 // `=` is SEQ's way of saying "as the reference".
@@ -81,9 +82,15 @@ fn walk(
                 each(pos, r, base, edit);
             }
             Piece::Deleted { pos } => each(pos, ref_at(pos), None, Some(Edit::Deleted)),
-            // Bases inserted after the read's last aligned base sit at a
-            // position the read does not cover.
-            Piece::Inserted { before, .. } if before <= read.end => {
+            // Inserted bases count only where the read goes on with a base
+            // or a deletion: not before a skip, a clip or the read's end,
+            // where the read does not cover the position.
+            Piece::Inserted { before, .. }
+                if matches!(
+                    pieces.get(k + 1),
+                    Some(Piece::Base { pos, .. } | Piece::Deleted { pos }) if *pos == before
+                ) =>
+            {
                 each(before, None, None, Some(Edit::Inserted));
             }
             Piece::Inserted { .. } => {}
@@ -470,6 +477,33 @@ mod tests {
         let t = Tally::of(&[trailing, leading], Some(REF), 1, 10).unwrap();
         assert_eq!(t.counts(6).unwrap().inserted, 0);
         assert_eq!(t.counts(1).unwrap().inserted, 1);
+    }
+
+    #[test]
+    fn an_insertion_before_a_skip_is_not_counted() {
+        let spliced = read(
+            1,
+            &[('M', 5), ('I', 2), ('N', 100), ('M', 5)],
+            "AAAAACCAAAAA",
+            None,
+        );
+        assert_eq!(edits(&spliced, Some(REF)), Some(vec![]));
+        let t = Tally::of(&[spliced], Some(REF), 1, 200).unwrap();
+        assert_eq!(t.counts(6).unwrap().inserted, 0);
+    }
+
+    #[test]
+    fn an_insertion_before_a_deletion_is_counted() {
+        let r = read(
+            1,
+            &[('M', 5), ('I', 2), ('D', 1), ('M', 5)],
+            "AAAAACCAAAAA",
+            None,
+        );
+        assert_eq!(
+            edits(&r, Some(REF)),
+            Some(vec![(6, Edit::Inserted), (6, Edit::Deleted)])
+        );
     }
 
     #[test]
