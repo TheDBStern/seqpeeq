@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seqpeeq_core::Progress;
-use seqpeeq_core::bam::{RefSlice, Tally, edits};
+use seqpeeq_core::bam::{RefSlice, Tally};
 
 use crate::app::{Done, Request};
 use crate::bam_view::{Loaded, PASS_BINS, READS_LIMIT};
@@ -117,10 +117,7 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                     bases,
                 });
                 let (tally, edits) = match &window.reads {
-                    Some(found) => (
-                        Tally::of(found, slice, region.start, region.end),
-                        found.iter().map(|read| edits(read, slice)).collect(),
-                    ),
+                    Some(found) => Tally::with_edits(found, slice, region.start, region.end),
                     None => (None, Vec::new()),
                 };
                 Loaded {

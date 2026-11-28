@@ -104,10 +104,13 @@ fn walk(
     known
 }
 
+/// One read's [`edits`]: `None` when nothing says what the reference is.
+pub type ReadEdits = Option<Vec<(u64, Edit)>>;
+
 /// Where `read` differs from the reference, in the order its CIGAR gives:
 /// one entry per deleted base, one per insertion. `None` when neither
 /// `reference` nor its MD tag says what the reference is.
-pub fn edits(read: &Read, reference: Option<RefSlice<'_>>) -> Option<Vec<(u64, Edit)>> {
+pub fn edits(read: &Read, reference: Option<RefSlice<'_>>) -> ReadEdits {
     let mut out = Vec::new();
     walk(read, reference, true, |pos, _, _, edit| {
         if let Some(edit) = edit {
@@ -221,7 +224,31 @@ impl Tally {
         start: u64,
         end: u64,
     ) -> Option<Tally> {
-        let n = usize::try_from((end + 1).saturating_sub(start)).ok()?;
+        Self::count(reads, reference, start, end, None)
+    }
+
+    /// [`Tally::of`] and each read's [`edits`], from one walk of each read.
+    pub fn with_edits(
+        reads: &[Read],
+        reference: Option<RefSlice<'_>>,
+        start: u64,
+        end: u64,
+    ) -> (Option<Tally>, Vec<ReadEdits>) {
+        let mut all = Vec::with_capacity(reads.len());
+        let tally = Self::count(reads, reference, start, end, Some(&mut all));
+        (tally, all)
+    }
+
+    /// Count `reads` as [`Tally::of`] does, pushing each read's edits onto
+    /// `edits` when given.
+    fn count(
+        reads: &[Read],
+        reference: Option<RefSlice<'_>>,
+        start: u64,
+        end: u64,
+        mut edits: Option<&mut Vec<ReadEdits>>,
+    ) -> Option<Tally> {
+        let n = usize::try_from((end + 1).saturating_sub(start)).unwrap_or(0);
         let mut t = Tally {
             start,
             reference: vec![0; n],
@@ -237,12 +264,25 @@ impl Tally {
             }
         }
         let mut any = false;
-        for read in reads.iter().filter(|r| r.counts()) {
+        for read in reads {
+            let counts = read.counts();
+            if !counts && edits.is_none() {
+                continue;
+            }
+            let mut mine = Vec::new();
             let mut last_deleted = None;
             // A read whose MD tag is missing still counts towards depth,
             // and its bases are compared with the reference base other
             // reads' MD tags give.
-            any |= walk(read, reference, false, |pos, r, base, edit| {
+            let known = walk(read, reference, !counts, |pos, r, base, edit| {
+                if edits.is_some()
+                    && let Some(edit) = edit
+                {
+                    mine.push((pos, edit));
+                }
+                if !counts {
+                    return;
+                }
                 // Noted even outside the stretch, so that a deletion begun
                 // before it is not counted as a new one at its start.
                 let continues =
@@ -274,6 +314,10 @@ impl Tally {
                     Some(Edit::Inserted) => t.inserted[i] += 1,
                 }
             });
+            any |= counts && known;
+            if let Some(edits) = edits.as_deref_mut() {
+                edits.push(known.then_some(mine));
+            }
         }
         (any || reference.is_some()).then_some(t)
     }
@@ -660,6 +704,38 @@ mod tests {
     }
 
     #[test]
+    fn with_edits_gives_what_tally_and_edits_give_apart() {
+        let mut dup = with(1, 20, &[(3, b'C')]);
+        dup.flags = 0x400;
+        let mut no_md = deleting(2, 20, 9);
+        no_md.md = None;
+        let rs = [
+            with(1, 20, &[(3, b'C'), (7, b'G')]),
+            deleting(1, 20, 9),
+            read(1, &[('M', 5), ('I', 2), ('M', 5)], "AAAAACCAAAAA", None),
+            dup,
+            no_md,
+            read(1, &[('M', 5)], "", None),
+        ];
+        for reference in [Some(REF), None] {
+            let rs: Vec<Read> = rs
+                .iter()
+                .cloned()
+                .map(|mut r| {
+                    if reference.is_none() && r.md.is_none() && r.start == 1 && !r.seq.is_empty() {
+                        r.md = Some(format!("{}", r.seq.len()));
+                    }
+                    r
+                })
+                .collect();
+            let (tally, all) = Tally::with_edits(&rs, reference, 1, 30);
+            assert_eq!(tally, Tally::of(&rs, reference, 1, 30), "{reference:?}");
+            let apart: Vec<_> = rs.iter().map(|r| edits(r, reference)).collect();
+            assert_eq!(all, apart, "{reference:?}");
+        }
+    }
+
+    #[test]
     fn reads_without_seq_or_with_bad_md_add_nothing() {
         let no_seq = read(1, &[('M', 5)], "", Some("5"));
         let bad_md = read(1, &[('M', 2), ('D', 2), ('M', 2)], "AAAA", Some("5"));
@@ -727,7 +803,15 @@ mod tests {
         let all: Vec<_> = rs.iter().map(|r| edits(r, reference)).collect();
         let edits_took = timer.elapsed();
         assert_eq!(all.len(), rs.len());
-        eprintln!("tally {tally_took:?}, edits {edits_took:?}");
+        let timer = std::time::Instant::now();
+        let (both, all_edits) = Tally::with_edits(&rs, reference, 1, len);
+        let both_took = timer.elapsed();
+        assert_eq!((both, all_edits), (t, all));
+        eprintln!("tally {tally_took:?}, edits {edits_took:?}, both in one walk {both_took:?}");
+        assert!(
+            both_took < tally_took + edits_took,
+            "one walk took {both_took:?}"
+        );
         assert!(tally_took.as_millis() < 500, "tally took {tally_took:?}");
         assert!(edits_took.as_millis() < 500, "edits took {edits_took:?}");
     }
