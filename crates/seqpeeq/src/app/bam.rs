@@ -1435,7 +1435,7 @@ pub(crate) mod tests {
             // r1 reads G at 110 where the reference has C; without the
             // reference its MD tag says so.
             let tally = loaded.tally.as_ref().expect("a tally");
-            assert_eq!(tally.counts(110).unwrap().alt, [0, 0, 1, 0], "{with_ref}");
+            assert_eq!(tally.counts(110).unwrap().alt(), [0, 0, 1, 0], "{with_ref}");
             assert_eq!(
                 loaded.edits.len(),
                 loaded.window.reads.as_ref().unwrap().len()

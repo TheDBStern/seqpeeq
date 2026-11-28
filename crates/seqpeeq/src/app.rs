@@ -1287,7 +1287,7 @@ impl App {
         } else {
             Some(Search {
                 pattern: search.pattern.clone(),
-                matches: search.rows_in(alignment),
+                matches: search.rows_in(alignment, self.session.matches_ids()),
                 revision: alignment.revision(),
                 names: search.names.clone(),
             })
@@ -2138,7 +2138,8 @@ impl App {
             revision: alignment.revision(),
             names: Some(Arc::new(names)),
         };
-        let matches = search.rows_in(alignment);
+        let matched = seqpeeq_core::NameMatch::with_ids(alignment, self.session.matches_ids());
+        let matches = search.rows_matched(&matched);
         if matches.is_empty() {
             let file = datasets[index].path.file_name().unwrap_or_default();
             self.status = format!(
@@ -2147,7 +2148,6 @@ impl App {
             );
             return;
         }
-        let matched = seqpeeq_core::NameMatch::new(alignment);
         let found = search
             .names
             .as_deref()
@@ -5531,6 +5531,22 @@ mod tests {
         assert_eq!(
             app.status,
             "2 of 2 tips have a sequence; e extract  d delete  n N step"
+        );
+    }
+
+    #[test]
+    fn a_follows_the_sessions_rule_for_ids() {
+        let (mut app, dir) = with_tree("((A,B),(C,X));");
+        // A log from before IDs were matched turns ID matching off.
+        seqpeeq_core::replay("# seqpeeq 0.4.0\n", &mut app.session).unwrap();
+        link_alignment(&mut app, &dir, ">A one\nAA\n>B\nCC\n>C\nGG\n");
+        select_node(&mut app, "A", "B");
+        type_str(&mut app, "a");
+        let (_, view) = app.alignment().expect("the alignment's tab is visible");
+        assert_eq!(view.search.as_ref().unwrap().matches, [1]);
+        assert_eq!(
+            app.status,
+            "1 of 2 tips have a sequence; e extract  d delete  n N step"
         );
     }
 

@@ -275,22 +275,28 @@ pub struct Search {
 }
 
 impl Search {
-    /// The rows of `alignment` this search finds now.
-    pub fn rows_in(&self, alignment: &seqpeeq_core::Alignment) -> Vec<usize> {
+    /// The rows of `alignment` this search finds now, tip names matching
+    /// rows by ID too if `ids` (the session's rule).
+    pub fn rows_in(&self, alignment: &seqpeeq_core::Alignment, ids: bool) -> Vec<usize> {
         match &self.names {
-            Some(names) => {
-                let matched = seqpeeq_core::NameMatch::new(alignment);
-                let mut rows: Vec<usize> = names
-                    .iter()
-                    .flat_map(|name| matched.rows(name))
-                    .copied()
-                    .collect();
-                rows.sort_unstable();
-                rows.dedup();
-                rows
-            }
+            Some(_) => self.rows_matched(&seqpeeq_core::NameMatch::with_ids(alignment, ids)),
             None => alignment.find_names(&self.pattern).unwrap_or_default(),
         }
+    }
+
+    /// The rows `matched` gives this search's tip names, ascending; none
+    /// for a search by pattern.
+    pub fn rows_matched(&self, matched: &seqpeeq_core::NameMatch) -> Vec<usize> {
+        let mut rows: Vec<usize> = self
+            .names
+            .iter()
+            .flat_map(|names| names.iter())
+            .flat_map(|name| matched.rows(name))
+            .copied()
+            .collect();
+        rows.sort_unstable();
+        rows.dedup();
+        rows
     }
 }
 

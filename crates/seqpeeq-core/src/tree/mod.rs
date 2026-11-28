@@ -667,7 +667,10 @@ impl TreeDoc {
             .tips()
             .into_iter()
             .filter_map(|n| {
-                let to = map.get(self.tree.label(n)?)?;
+                let name = self.tree.label(n)?;
+                // A row renamed only in its description keeps its ID, and
+                // the tip its name: no step for that.
+                let to = map.get(name).filter(|to| *to != name)?;
                 Some((n, to.clone()))
             })
             .collect();

@@ -9,7 +9,12 @@ use crate::Result;
 
 /// Names for a message: the first three, then `…`.
 pub(crate) fn some_names(names: &[&str]) -> String {
-    let mut list: Vec<&str> = names.iter().take(3).copied().collect();
+    // An unnamed tip's name is empty: say so rather than show nothing.
+    let mut list: Vec<&str> = names
+        .iter()
+        .take(3)
+        .map(|&name| if name.is_empty() { "(unnamed)" } else { name })
+        .collect();
     if names.len() > 3 {
         list.push("…");
     }

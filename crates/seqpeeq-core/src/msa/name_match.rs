@@ -2,7 +2,8 @@
 //!
 //! A tip matches the rows whose whole name is the tip's name or, when no
 //! row's is, the rows whose ID is: the name up to its first whitespace, as
-//! in a FASTA header `>seqA Homo sapiens`. Tip names are never cut.
+//! in a FASTA header `>seqA Homo sapiens`. Tip names are never cut. An
+//! empty name or ID matches nothing, so an unnamed tip has no row.
 
 use std::collections::HashMap;
 
@@ -32,9 +33,11 @@ impl<'a> NameMatch<'a> {
         let mut id: HashMap<&str, Vec<usize>> = HashMap::new();
         for row in 0..alignment.rows() {
             let name = alignment.name(row);
-            full.entry(name).or_default().push(row);
+            if !name.is_empty() {
+                full.entry(name).or_default().push(row);
+            }
             let short = sequence_id(name);
-            if ids && short != name {
+            if ids && short != name && !short.is_empty() {
                 id.entry(short).or_default().push(row);
             }
         }
@@ -151,6 +154,15 @@ mod tests {
         // Tips are never cut, so a tip named `Homo` is the only one to
         // match by ID here.
         assert_eq!(names.rows("Homo"), [0, 1]);
+    }
+
+    #[test]
+    fn an_unnamed_tip_matches_no_row() {
+        let a = Alignment::from_text("> lead space\nA\n>\nA\n>x\nA\n");
+        let names = NameMatch::new(&a);
+        assert!(names.rows("").is_empty(), "{:?}", names.rows(""));
+        assert!(!names.contains(""));
+        assert_eq!(names.rows("x"), [2]);
     }
 
     #[test]
