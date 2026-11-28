@@ -1368,10 +1368,12 @@ impl Session {
                 let Content::Tree(doc) = &mut self.datasets[tree_at].content else {
                     unreachable!("the current file is a tree");
                 };
-                let renamed = doc
-                    .rename_names("rename", &map)?
-                    .expect("the tips carry the name");
-                let mut applied = Applied::new(format!("{renamed} named '{old}'"));
+                // `None` when the new name is the old: nothing changes, as
+                // with an unlinked rename to the same name.
+                let mut applied = match doc.rename_names("rename", &map)? {
+                    Some(renamed) => Applied::new(format!("{renamed} named '{old}'")),
+                    None => Applied::new(format!("renamed '{old}' to '{old}'")),
+                };
                 applied.note = Some(format!("was: {old}"));
                 applied
             }
@@ -1501,10 +1503,10 @@ impl Session {
         {
             return Err(row_clash(&aln_name, &name));
         }
-        let mut applied = match (plan.as_slice(), &map.iter().next()) {
-            ([(row, new)], Some((old, _))) => {
+        let mut applied = match (plan.as_slice(), map.is_empty()) {
+            ([(row, new)], false) => {
                 let mut applied = Applied::new(format!("renamed row {} to '{new}'", row + 1));
-                applied.note = Some(format!("was: {old}"));
+                applied.note = Some(format!("was: {}", alignment.name(*row)));
                 applied
             }
             _ => Applied::new(format!("renamed {}", count(plan.len(), "row"))),
@@ -3760,6 +3762,26 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_tip_renamed_to_its_own_name_does_not_panic() {
+        let (_keep, dir) = trees();
+        let mut s = opened(&dir, &["a.fa", "dup.nwk"]);
+        ex_in(&mut s, &dir, "tree link {}/a.fa").unwrap();
+        let out = ex(&mut s, "tree rename --node 3 --to A --seqs").unwrap();
+        assert!(
+            out.message.starts_with("renamed 'A' to 'A'"),
+            "{}",
+            out.message
+        );
+        let tree = s.datasets()[1].tree().unwrap().tree();
+        let a = tree
+            .tips()
+            .into_iter()
+            .filter(|&n| tree.label(n) == Some("A"))
+            .count();
+        assert_eq!(a, 2);
+    }
+
+    #[test]
     fn a_linked_rename_reaches_every_copy_on_both_sides() {
         let (_keep, dir) = trees();
         // One of two tips named A, renamed from the tree: both tips follow
@@ -3824,6 +3846,42 @@ mod tests {
         fs::write(dir.join("d.fa"), ">A one\nAC-T\n>B\ttwo\nACGT\n>C\nTTTT\n").unwrap();
         fs::write(dir.join("part.fa"), ">A one\nAAAA\n>Q three\nCCCC\n").unwrap();
         (keep, dir)
+    }
+
+    #[test]
+    fn a_linked_rename_of_a_row_by_id_notes_its_whole_old_name() {
+        let (_keep, dir) = described();
+        let log = dir.join("s.log");
+        let mut s = Session::with_clock(Some(SessionLog::new(log.clone())), fixed);
+        s.execute(open(&dir.join("d.fa"))).unwrap();
+        s.execute(open(&dir.join("t.nwk"))).unwrap();
+        ex(&mut s, "use 1").unwrap();
+        ex(&mut s, "msa rename --rows 1 --to Z --tree").unwrap();
+        assert_eq!(s.datasets()[0].msa().unwrap().name(0), "Z one");
+        let text = fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines
+            .iter()
+            .position(|l| *l == "msa rename --rows 1 --to Z --tree")
+            .unwrap();
+        assert_eq!(lines[at + 1], "# was: A one");
+    }
+
+    #[test]
+    fn a_linked_rename_of_a_description_alone_leaves_the_tree_be() {
+        let (_keep, dir) = described();
+        let mut s = opened(&dir, &["d.fa", "t.nwk"]);
+        ex(&mut s, "use 1").unwrap();
+        let out = ex(&mut s, "msa rename --rows 1 --to 'A uno' --tree").unwrap();
+        assert_eq!(s.datasets()[0].msa().unwrap().name(0), "A uno");
+        assert!(
+            out.message.ends_with("; no tip of t.nwk was renamed"),
+            "{}",
+            out.message
+        );
+        ex(&mut s, "use 2").unwrap();
+        let err = ex(&mut s, "undo").unwrap_err().to_string();
+        assert!(err.contains("nothing to undo"), "{err}");
     }
 
     #[test]
