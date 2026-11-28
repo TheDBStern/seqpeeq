@@ -1825,6 +1825,12 @@ impl Session {
         }
     }
 
+    /// Whether tips match rows by ID as well as by whole name: see
+    /// [`NameMatch::with_ids`].
+    pub fn matches_ids(&self) -> bool {
+        self.match_ids
+    }
+
     /// The alignment linked to the tree `tree` (dataset ids).
     pub fn link_of(&self, tree: u64) -> Option<u64> {
         self.links.get(&tree).copied()
