@@ -3344,6 +3344,22 @@ mod tests {
     }
 
     #[test]
+    fn an_unnamed_tip_takes_no_sequence_from_a_header_starting_with_a_space() {
+        let (_keep, dir) = described();
+        fs::write(dir.join("sp.fa"), "> lead space\nAAAA\n>x\nCCCC\n").unwrap();
+        fs::write(dir.join("u.nwk"), "(,x);\n").unwrap();
+        let mut s = opened(&dir, &["sp.fa", "u.nwk"]);
+        let out = ex_in(&mut s, &dir, "tree link {}/sp.fa").unwrap();
+        assert!(
+            out.message.contains("1 of 2 tips have a sequence"),
+            "{}",
+            out.message
+        );
+        ex_in(&mut s, &dir, "tree extract --out {}/s.nwk --seqs {}/s.fa").unwrap();
+        assert_eq!(fs::read_to_string(dir.join("s.fa")).unwrap(), ">x\nCCCC\n");
+    }
+
+    #[test]
     fn extract_writes_rows_matched_by_id() {
         let (_keep, dir) = described();
         let mut s = opened(&dir, &["d.fa", "t.nwk"]);
