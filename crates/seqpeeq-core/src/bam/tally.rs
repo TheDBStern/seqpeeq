@@ -36,13 +36,14 @@ impl RefSlice<'_> {
 }
 
 /// Walk `read`'s aligned bases, deletions and insertions, telling `each`
-/// the position, the reference base there when known, and the edit (`None`
-/// for a base that matches). False, having told `each` nothing, when
+/// the position, the reference base there when known, the read's base
+/// there (upper case, `=` resolved), and the edit (`None` for a base that
+/// matches). False, having told `each` nothing, when
 /// neither `reference` nor the read's MD tag says what the reference is.
 fn walk(
     read: &Read,
     reference: Option<RefSlice<'_>>,
-    mut each: impl FnMut(u64, Option<u8>, Option<Edit>),
+    mut each: impl FnMut(u64, Option<u8>, Option<u8>, Option<Edit>),
 ) -> bool {
     if read.seq.is_empty() {
         return false;
@@ -63,21 +64,29 @@ fn walk(
         match piece {
             Piece::Base { pos, base } => {
                 let r = ref_at(pos);
+                // `=` is SEQ's way of saying "as the reference".
+                let base = match base.map(|b| b.to_ascii_uppercase()) {
+                    Some(b'=') => r,
+                    b => b,
+                };
+                // Only a definite base against a definite base is a
+                // mismatch: an N or other ambiguity code on either side is
+                // not.
                 let edit = match (base, r) {
-                    // `=` is SEQ's way of saying "as the reference".
-                    (Some(b), Some(r))
-                        if !b.eq_ignore_ascii_case(&r)
-                            && !b.eq_ignore_ascii_case(&b'N')
-                            && b != b'=' =>
-                    {
-                        Some(Edit::Mismatch(b.to_ascii_uppercase()))
+                    (Some(b), Some(r)) if b != r && slot(b).is_some() && slot(r).is_some() => {
+                        Some(Edit::Mismatch(b))
                     }
                     _ => None,
                 };
-                each(pos, r, edit);
+                each(pos, r, base, edit);
             }
-            Piece::Deleted { pos } => each(pos, ref_at(pos), Some(Edit::Deleted)),
-            Piece::Inserted { before, .. } => each(before, None, Some(Edit::Inserted)),
+            Piece::Deleted { pos } => each(pos, ref_at(pos), None, Some(Edit::Deleted)),
+            // Bases inserted after the read's last aligned base sit at a
+            // position the read does not cover.
+            Piece::Inserted { before, .. } if before <= read.end => {
+                each(before, None, None, Some(Edit::Inserted));
+            }
+            Piece::Inserted { .. } => {}
             Piece::Skipped { .. } | Piece::Clipped { .. } => {}
         }
     }
@@ -89,7 +98,7 @@ fn walk(
 /// `reference` nor its MD tag says what the reference is.
 pub fn edits(read: &Read, reference: Option<RefSlice<'_>>) -> Option<Vec<(u64, Edit)>> {
     let mut out = Vec::new();
-    walk(read, reference, |pos, _, edit| {
+    walk(read, reference, |pos, _, _, edit| {
         if let Some(edit) = edit {
             out.push((pos, edit));
         }
@@ -104,15 +113,44 @@ pub struct Counts {
     pub reference: Option<u8>,
     /// Reads with an aligned base here.
     pub aligned: u32,
-    /// Mismatching bases by the read's base: A, C, G, T.
-    pub alt: [u32; 4],
+    /// Reads by their base here: A, C, G, T. Reads with another base
+    /// (an N, say) count only in `aligned`.
+    pub bases: [u32; 4],
     /// Reads with this base deleted.
     pub deleted: u32,
     /// Reads with bases inserted just before this position.
     pub inserted: u32,
 }
 
+/// The slot of `base` in [`Counts::bases`], when it is A, C, G or T.
+fn slot(base: u8) -> Option<usize> {
+    b"ACGT".iter().position(|&x| x == base)
+}
+
 impl Counts {
+    /// Reads with a base that is not the reference's, by base: none
+    /// where the reference base is unknown or not A, C, G or T.
+    pub fn alt(&self) -> [u32; 4] {
+        match self.reference.and_then(slot) {
+            Some(k) => {
+                let mut alt = self.bases;
+                alt[k] = 0;
+                alt
+            }
+            None => [0; 4],
+        }
+    }
+
+    /// Reads with the reference base here.
+    pub fn matching(&self) -> u32 {
+        self.reference.and_then(slot).map_or(0, |k| self.bases[k])
+    }
+
+    /// Reads with an aligned base other than A, C, G or T here.
+    pub fn other(&self) -> u32 {
+        self.aligned - self.bases.iter().sum::<u32>()
+    }
+
     /// Reads with a base or a deletion here: what fractions are of.
     pub fn depth(&self) -> u32 {
         self.aligned + self.deleted
@@ -121,7 +159,7 @@ impl Counts {
     /// The strongest departure from the reference: its read count and
     /// whether it is an indel (which wins a tie).
     fn top(&self) -> (u32, bool) {
-        let snp = self.alt.iter().copied().max().unwrap_or(0);
+        let snp = self.alt().iter().copied().max().unwrap_or(0);
         let indel = self.deleted.max(self.inserted);
         if indel >= snp {
             (indel, true)
@@ -156,7 +194,7 @@ pub struct Tally {
     /// The reference base, upper case, or 0 when unknown.
     reference: Vec<u8>,
     aligned: Vec<u32>,
-    alt: Vec<[u32; 4]>,
+    bases: Vec<[u32; 4]>,
     deleted: Vec<u32>,
     deletion_starts: Vec<u32>,
     inserted: Vec<u32>,
@@ -177,7 +215,7 @@ impl Tally {
             start,
             reference: vec![0; n],
             aligned: vec![0; n],
-            alt: vec![[0; 4]; n],
+            bases: vec![[0; 4]; n],
             deleted: vec![0; n],
             deletion_starts: vec![0; n],
             inserted: vec![0; n],
@@ -190,21 +228,20 @@ impl Tally {
         let mut any = false;
         for read in reads.iter().filter(|r| r.counts()) {
             let mut last_deleted = None;
-            any |= walk(read, reference, |pos, base, edit| {
+            any |= walk(read, reference, |pos, r, base, edit| {
                 let Some(i) = t.index(pos) else {
                     return;
                 };
-                if let Some(b) = base
+                if let Some(r) = r
                     && t.reference[i] == 0
                 {
-                    t.reference[i] = b;
+                    t.reference[i] = r;
                 }
                 match edit {
-                    None => t.aligned[i] += 1,
-                    Some(Edit::Mismatch(b)) => {
+                    None | Some(Edit::Mismatch(_)) => {
                         t.aligned[i] += 1;
-                        if let Some(k) = b"ACGT".iter().position(|&x| x == b) {
-                            t.alt[i][k] += 1;
+                        if let Some(k) = base.and_then(slot) {
+                            t.bases[i][k] += 1;
                         }
                     }
                     Some(Edit::Deleted) => {
@@ -232,7 +269,7 @@ impl Tally {
         Some(Counts {
             reference: (self.reference[i] != 0).then_some(self.reference[i]),
             aligned: self.aligned[i],
-            alt: self.alt[i],
+            bases: self.bases[i],
             deleted: self.deleted[i],
             inserted: self.inserted[i],
         })
@@ -283,10 +320,13 @@ impl Tally {
     /// Mismatch and indel rates over `a..=b`; `None` with no aligned base.
     pub fn summary(&self, a: u64, b: u64) -> Option<Summary> {
         let (mut aligned, mut mismatches, mut indels) = (0u64, 0u64, 0u64);
-        for i in self.within(a, b)?.filter_map(|pos| self.index(pos)) {
-            aligned += u64::from(self.aligned[i]);
-            mismatches += self.alt[i].iter().map(|&n| u64::from(n)).sum::<u64>();
-            indels += u64::from(self.deletion_starts[i] + self.inserted[i]);
+        for pos in self.within(a, b)? {
+            let (Some(i), Some(c)) = (self.index(pos), self.counts(pos)) else {
+                continue;
+            };
+            aligned += u64::from(c.aligned);
+            mismatches += c.alt().iter().map(|&n| u64::from(n)).sum::<u64>();
+            indels += u64::from(self.deletion_starts[i] + c.inserted);
         }
         (aligned > 0).then(|| Summary {
             mismatch_rate: mismatches as f64 / aligned as f64,
@@ -383,6 +423,56 @@ mod tests {
     }
 
     #[test]
+    fn iupac_read_bases_are_not_mismatches() {
+        let r = read(11, &[('M', 5)], "AARYA", None);
+        assert_eq!(edits(&r, Some(REF)), Some(vec![]));
+    }
+
+    #[test]
+    fn an_unknown_reference_base_has_no_mismatches() {
+        let mut bases = [b'A'; 10];
+        bases[2] = b'N';
+        let reference = Some(RefSlice {
+            start: 1,
+            bases: &bases,
+        });
+        let r = with(1, 5, &[(4, b'C')]);
+        assert_eq!(edits(&r, reference), Some(vec![(4, Edit::Mismatch(b'C'))]));
+        let rs = reads(10, |_| with(1, 5, &[]));
+        let t = Tally::of(&rs, reference, 1, 5).unwrap();
+        let c = t.counts(3).unwrap();
+        assert_eq!((c.reference, c.aligned), (Some(b'N'), 10));
+        assert_eq!(c.alt(), [0; 4]);
+        assert_eq!(c.bases, [10, 0, 0, 0], "the reads' bases are still counted");
+        assert_eq!(t.strongest(1, 5), None);
+        assert_eq!(t.summary(1, 5).unwrap().mismatch_rate, 0.0);
+    }
+
+    #[test]
+    fn matching_counts_only_reads_with_the_reference_base() {
+        let rs = reads(10, |i| match i {
+            0..4 => with(1, 5, &[(3, b'N')]),
+            4..6 => with(1, 5, &[(3, b'=')]),
+            _ => with(1, 5, &[]),
+        });
+        let t = Tally::of(&rs, Some(REF), 1, 5).unwrap();
+        let c = t.counts(3).unwrap();
+        assert_eq!((c.aligned, c.matching()), (10, 6));
+        assert_eq!(c.other(), 4, "the N reads");
+    }
+
+    #[test]
+    fn an_insertion_past_the_reads_end_is_not_counted() {
+        let trailing = read(1, &[('M', 5), ('I', 2), ('S', 3)], "AAAAACCGGG", None);
+        let leading = read(1, &[('I', 2), ('M', 5)], "CCAAAAA", None);
+        assert_eq!(edits(&trailing, Some(REF)), Some(vec![]));
+        assert_eq!(edits(&leading, Some(REF)), Some(vec![(1, Edit::Inserted)]));
+        let t = Tally::of(&[trailing, leading], Some(REF), 1, 10).unwrap();
+        assert_eq!(t.counts(6).unwrap().inserted, 0);
+        assert_eq!(t.counts(1).unwrap().inserted, 1);
+    }
+
+    #[test]
     fn tally_counts_alleles_by_base() {
         let rs = reads(10, |i| match i {
             0..4 => with(1, 5, &[(3, b'C')]),
@@ -395,7 +485,7 @@ mod tests {
             Some(Counts {
                 reference: Some(b'A'),
                 aligned: 10,
-                alt: [0, 4, 2, 0],
+                bases: [4, 4, 2, 0],
                 deleted: 0,
                 inserted: 0,
             })
@@ -466,7 +556,7 @@ mod tests {
         let plain = with(1, 5, &[]);
         let t = Tally::of(&[dup, plain], Some(REF), 1, 5).unwrap();
         assert_eq!(t.counts(3).unwrap().aligned, 1);
-        assert_eq!(t.counts(3).unwrap().alt, [0; 4]);
+        assert_eq!(t.counts(3).unwrap().alt(), [0; 4]);
     }
 
     #[test]

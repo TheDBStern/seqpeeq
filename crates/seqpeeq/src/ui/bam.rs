@@ -446,12 +446,14 @@ pub fn draw_contigs(frame: &mut Frame, app: &App, list: &ContigList, area: Rect)
     }
 }
 
-/// Whether the view can say where reads differ from the reference.
+/// Whether the view can say where reads differ from the reference. True
+/// while no reads are loaded, since only reads' MD tags can say otherwise.
 pub fn knows_reference(app: &App) -> bool {
     let Some((_, doc, view)) = app.bam() else {
         return true;
     };
-    doc.source().reference().is_some() || view.reads().iter().any(|r| r.md.is_some())
+    let reads = view.reads();
+    doc.source().reference().is_some() || reads.is_empty() || reads.iter().any(|r| r.md.is_some())
 }
 
 pub fn draw_bam(frame: &mut Frame, app: &App, area: Rect) {
@@ -705,19 +707,14 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
             String::new()
         }
     };
-    let matching = counts.aligned - counts.alt.iter().sum::<u32>();
     // Each allele with reads: (base, count, whether it is the reference's).
+    // Reads with an N or another ambiguity code count as N.
     let mut alleles: Vec<(char, u32, bool)> = b"ACGT"
         .iter()
-        .zip(counts.alt)
-        .map(|(&base, alt)| match counts.reference {
-            Some(r) if r == base => (base as char, matching, true),
-            _ => (base as char, alt, false),
-        })
+        .zip(counts.bases)
+        .map(|(&base, n)| (base as char, n, counts.reference == Some(base)))
         .collect();
-    if counts.reference.is_none_or(|r| !b"ACGT".contains(&r)) {
-        alleles.push(('?', matching, true));
-    }
+    alleles.push(('N', counts.other(), false));
     alleles.retain(|&(_, n, _)| n > 0);
     alleles.sort_by_key(|&(_, n, _)| std::cmp::Reverse(n));
     let alleles: Vec<String> = alleles
@@ -1442,6 +1439,40 @@ mod tests {
         base_level_at(&mut app, 1);
         let text = readout_at(&mut app, 5);
         assert!(text.starts_with("c:5  ref A   A 30 · del 0"), "{text}");
+    }
+
+    #[test]
+    fn readout_counts_n_reads_apart_from_the_reference() {
+        let mut sam = HEAD.to_string();
+        for i in 0..10 {
+            let (seq, md) = if i < 4 {
+                (format!("AAAAN{}", "A".repeat(45)), "4A45")
+            } else {
+                ("A".repeat(50), "50")
+            };
+            sam.push_str(&format!(
+                "n{i}\t0\tc\t1\t60\t50M\t*\t0\t0\t{seq}\t*\tMD:Z:{md}\n"
+            ));
+        }
+        let (mut app, _dir) = with_sam(&sam);
+        base_level_at(&mut app, 1);
+        assert_eq!(
+            readout_at(&mut app, 5),
+            "c:5  ref A   A 6 · N 4 (40%) · del 0 · ins 0 · depth 10"
+        );
+    }
+
+    #[test]
+    fn without_reads_loaded_the_status_line_does_not_say_no_reference() {
+        let (mut app, _dir) = readout_app(10, 0);
+        zoomed_at(&mut app, 1, 2);
+        let screen = rows(&render(&app, 80, 14));
+        assert!(!screen[12].contains("no reference"), "{}", screen[12]);
+        let view = app.bams.get_mut(&id(&app)).unwrap();
+        view.loaded = None;
+        view.repack();
+        let screen = rows(&render(&app, 80, 14));
+        assert!(!screen[12].contains("no reference"), "{}", screen[12]);
     }
 
     #[test]
