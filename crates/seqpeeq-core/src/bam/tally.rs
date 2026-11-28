@@ -38,11 +38,14 @@ impl RefSlice<'_> {
 /// Walk `read`'s aligned bases, deletions and insertions, telling `each`
 /// the position, the reference base there when known, the read's base
 /// there (upper case, `=` resolved), and the edit (`None` for a base that
-/// matches). False, having told `each` nothing, when
-/// neither `reference` nor the read's MD tag says what the reference is.
+/// matches). False when neither `reference` nor the read's MD tag says
+/// what the reference is: then `each` is told nothing if `need_reference`,
+/// and otherwise every reference base is unknown, so no base mismatches.
+/// A read without SEQ tells `each` nothing.
 fn walk(
     read: &Read,
     reference: Option<RefSlice<'_>>,
+    need_reference: bool,
     mut each: impl FnMut(u64, Option<u8>, Option<u8>, Option<Edit>),
 ) -> bool {
     if read.seq.is_empty() {
@@ -50,11 +53,12 @@ fn walk(
     }
     let md: Option<HashMap<u64, u8>> = match reference {
         Some(_) => None,
-        None => match read.md_reference() {
-            Some(bases) => Some(bases.into_iter().collect()),
-            None => return false,
-        },
+        None => read.md_reference().map(|bases| bases.into_iter().collect()),
     };
+    let known = reference.is_some() || md.is_some();
+    if !known && need_reference {
+        return false;
+    }
     let ref_at = |pos: u64| match (&reference, &md) {
         (Some(r), _) => r.at(pos),
         (None, Some(m)) => m.get(&pos).copied(),
@@ -97,7 +101,7 @@ fn walk(
             Piece::Skipped { .. } | Piece::Clipped { .. } => {}
         }
     }
-    true
+    known
 }
 
 /// Where `read` differs from the reference, in the order its CIGAR gives:
@@ -105,7 +109,7 @@ fn walk(
 /// `reference` nor its MD tag says what the reference is.
 pub fn edits(read: &Read, reference: Option<RefSlice<'_>>) -> Option<Vec<(u64, Edit)>> {
     let mut out = Vec::new();
-    walk(read, reference, |pos, _, _, edit| {
+    walk(read, reference, true, |pos, _, _, edit| {
         if let Some(edit) = edit {
             out.push((pos, edit));
         }
@@ -235,7 +239,10 @@ impl Tally {
         let mut any = false;
         for read in reads.iter().filter(|r| r.counts()) {
             let mut last_deleted = None;
-            any |= walk(read, reference, |pos, r, base, edit| {
+            // A read whose MD tag is missing still counts towards depth,
+            // and its bases are compared with the reference base other
+            // reads' MD tags give.
+            any |= walk(read, reference, false, |pos, r, base, edit| {
                 // Noted even outside the stretch, so that a deletion begun
                 // before it is not counted as a new one at its start.
                 let continues =
@@ -330,19 +337,24 @@ impl Tally {
         })
     }
 
-    /// Mismatch and indel rates over `a..=b`; `None` with no aligned base.
+    /// Mismatch and indel rates over `a..=b`: mismatches per aligned base
+    /// where the reference base is A, C, G or T, indels per aligned base
+    /// anywhere. `None` with no aligned base where the reference is known.
     pub fn summary(&self, a: u64, b: u64) -> Option<Summary> {
-        let (mut aligned, mut mismatches, mut indels) = (0u64, 0u64, 0u64);
+        let (mut aligned, mut compared, mut mismatches, mut indels) = (0u64, 0u64, 0u64, 0u64);
         for pos in self.within(a, b)? {
             let (Some(i), Some(c)) = (self.index(pos), self.counts(pos)) else {
                 continue;
             };
             aligned += u64::from(c.aligned);
+            if c.reference.and_then(slot).is_some() {
+                compared += u64::from(c.aligned);
+            }
             mismatches += c.alt().iter().map(|&n| u64::from(n)).sum::<u64>();
             indels += u64::from(self.deletion_starts[i] + c.inserted);
         }
-        (aligned > 0).then(|| Summary {
-            mismatch_rate: mismatches as f64 / aligned as f64,
+        (compared > 0).then(|| Summary {
+            mismatch_rate: mismatches as f64 / compared as f64,
             indels_per_kb: indels as f64 * 1000.0 / aligned as f64,
         })
     }
@@ -619,6 +631,32 @@ mod tests {
         let whole = Tally::of(&rs, Some(REF), 1, 20).unwrap();
         let s = whole.summary(1, 20).unwrap();
         assert!((s.indels_per_kb - 5_000.0 / 85.0).abs() < 1e-9, "{s:?}");
+    }
+
+    #[test]
+    fn reads_without_md_count_where_other_reads_give_the_reference() {
+        let rs = reads(10, |i| {
+            let md = if i < 5 { Some("2A2") } else { None };
+            read(1, &[('M', 5)], "AACAA", md)
+        });
+        let mut plain = with(11, 5, &[]);
+        plain.md = None;
+        let mut rs = rs;
+        rs.push(plain);
+        let t = Tally::of(&rs, None, 1, 15).unwrap();
+        let c = t.counts(3).unwrap();
+        assert_eq!((c.reference, c.aligned), (Some(b'A'), 10));
+        assert_eq!(c.alt(), [0, 10, 0, 0]);
+        assert_eq!(
+            t.counts(12).unwrap().aligned,
+            1,
+            "depth without a reference base"
+        );
+        let s = t.summary(1, 15).unwrap();
+        assert!(
+            (s.mismatch_rate - 10.0 / 50.0).abs() < 1e-9,
+            "{s:?}: only where the reference is known"
+        );
     }
 
     #[test]
