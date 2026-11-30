@@ -605,6 +605,13 @@ mod tests {
     }
 
     #[test]
+    fn an_odd_node_runs_its_middle_child_straight_out_of_the_joint() {
+        let screen = draw("((A,B),(C,D),E);", 30, 10);
+        let root = screen.lines().find(|l| l.starts_with('─')).unwrap();
+        assert!(root.starts_with("─┼"), "{screen}");
+    }
+
+    #[test]
     fn a_click_on_a_spacer_hits_the_joint_or_nothing() {
         let (doc, view, layout) = laid_out("((A,B),C);", 30, 6);
         let doc = doc.get();

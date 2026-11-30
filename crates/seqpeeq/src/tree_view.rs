@@ -142,7 +142,8 @@ struct Expansion {
 
 /// An open node being laid out: its children still to visit, the rows of
 /// its first and last child placed so far, the rows before it, and its
-/// spacer, which goes after `spacer_after` children.
+/// spacer, which goes after `spacer_after` children; or, with an odd
+/// number of children, the middle one, whose row is the joint's.
 struct Frame<I> {
     n: NodeId,
     kids: I,
@@ -151,6 +152,7 @@ struct Frame<I> {
     before: usize,
     placed: usize,
     spacer_after: Option<usize>,
+    middle_child: Option<usize>,
     joint: Option<usize>,
 }
 
@@ -449,15 +451,19 @@ impl TreeView {
             row(&mut self.rows, self.shown);
         } else {
             let open = &self.open;
-            let frame = |n: NodeId, before: usize| Frame {
-                n,
-                kids: tree.children(n),
-                first: None,
-                last: 0,
-                before,
-                placed: 0,
-                spacer_after: has_spacer(tree, n, |c| open.contains(&c)).then(|| kids(tree, n) / 2),
-                joint: None,
+            let frame = |n: NodeId, before: usize| {
+                let k = kids(tree, n);
+                Frame {
+                    n,
+                    kids: tree.children(n),
+                    first: None,
+                    last: 0,
+                    before,
+                    placed: 0,
+                    spacer_after: has_spacer(tree, n, |c| open.contains(&c)).then_some(k / 2),
+                    middle_child: (k % 2 == 1 && k >= 3).then_some(k / 2 + 1),
+                    joint: None,
+                }
             };
             let mut stack = vec![frame(self.shown, 0)];
             while let Some(top) = stack.last_mut() {
@@ -482,6 +488,9 @@ impl TreeView {
                     top.first.get_or_insert(y);
                     top.last = y;
                     top.placed += 1;
+                    if top.middle_child == Some(top.placed) {
+                        top.joint = Some(y);
+                    }
                     if top.spacer_after == Some(top.placed) {
                         self.rows.push(Row {
                             node: top.n,
