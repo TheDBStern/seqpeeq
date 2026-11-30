@@ -6,6 +6,8 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-29
+
 ### Changed
 
 - Zoomed out in a BAM with MD tags and no reference, reads without an MD tag now count towards depth, deletions and
@@ -195,7 +197,8 @@ logged and replayable, and input files never modified.
 - Builds with `cargo install` into a conda environment or anywhere with Rust.
 - Prebuilt programs on each GitHub release: a static Linux x86_64 program and an Apple-silicon macOS program.
 
-[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.2.0...v0.3.0
