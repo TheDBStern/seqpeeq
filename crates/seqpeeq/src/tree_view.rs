@@ -6,12 +6,14 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use seqpeeq_core::{LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
 
-/// One row of the drawn tree: a tip, or a collapsed clade.
+/// One row of the drawn tree: a tip, a collapsed clade, or a spacer that
+/// holds only the joint of `node` between its two middle children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row {
     pub node: NodeId,
-    /// False for a tip.
+    /// False for a tip and a spacer.
     pub collapsed: bool,
+    pub spacer: bool,
 }
 
 /// A search of tip names, as found in one state of the tree.
@@ -138,9 +140,64 @@ struct Expansion {
     added: usize,
 }
 
+/// An open node being laid out: its children still to visit, the rows of
+/// its first and last child placed so far, the rows before it, and its
+/// spacer, which goes after `spacer_after` children.
+struct Frame<I> {
+    n: NodeId,
+    kids: I,
+    first: Option<usize>,
+    last: usize,
+    before: usize,
+    placed: usize,
+    spacer_after: Option<usize>,
+    joint: Option<usize>,
+}
+
 /// How many children `n` has.
 fn kids(tree: &Tree, n: NodeId) -> usize {
     tree.children(n).count()
+}
+
+/// The two middle children of a node with an even number of them.
+fn middle(tree: &Tree, n: NodeId) -> Option<(NodeId, NodeId)> {
+    let k = kids(tree, n);
+    if k < 2 || k % 2 == 1 {
+        return None;
+    }
+    let mut kids = tree.children(n).skip(k / 2 - 1);
+    Some((kids.next()?, kids.next()?))
+}
+
+/// Whether `c` is drawn as one row: closed, or open with one child that is.
+fn one_row(tree: &Tree, mut c: NodeId, open: &impl Fn(NodeId) -> bool) -> bool {
+    while open(c) {
+        let mut kids = tree.children(c);
+        match (kids.next(), kids.next()) {
+            (Some(only), None) => c = only,
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Whether open node `n` gets a spacer row for its joint: its two middle
+/// children are each one row, so no row lies between them.
+fn has_spacer(tree: &Tree, n: NodeId, open: impl Fn(NodeId) -> bool) -> bool {
+    middle(tree, n).is_some_and(|(a, b)| one_row(tree, a, &open) && one_row(tree, b, &open))
+}
+
+/// The rows each node on `path` (from `path_up`) adds when open with only
+/// the path below it open: its other children, and its spacer.
+fn path_rows(tree: &Tree, path: &[NodeId], cursor: NodeId) -> Vec<usize> {
+    path.iter()
+        .enumerate()
+        .map(|(i, &n)| {
+            let below = if i == 0 { cursor } else { path[i - 1] };
+            let spacer = middle(tree, n).is_some_and(|(a, b)| i == 0 || (a != below && b != below));
+            kids(tree, n) - 1 + usize::from(spacer)
+        })
+        .collect()
 }
 
 /// The ancestors of `to` up to and including `from`, lowest first; `None`
@@ -270,12 +327,12 @@ impl TreeView {
         let mut shown = path.first().copied().unwrap_or(self.zoom);
         let mut keep = path.len().min(1);
         let mut rows = 1;
-        for (i, &n) in path.iter().enumerate() {
-            rows += kids(tree, n) - 1;
+        for (i, added) in path_rows(tree, &path, self.cursor).into_iter().enumerate() {
+            rows += added;
             if rows > height {
                 break;
             }
-            shown = n;
+            shown = path[i];
             keep = i + 1;
         }
         self.shown = shown;
@@ -351,7 +408,22 @@ impl TreeView {
             }
             ex.added += k - 1;
         }
-        Some(ex)
+        // Spacers: each node opened that gets one, and the change to the
+        // spacer of `start`'s parent, whose child `start` was one row.
+        let opened: HashSet<NodeId> = ex.opened.iter().copied().collect();
+        let before = |c: NodeId| self.open.contains(&c);
+        let after = |c: NodeId| self.open.contains(&c) || opened.contains(&c);
+        let gained = ex
+            .opened
+            .iter()
+            .filter(|&&m| has_spacer(tree, m, after))
+            .count();
+        let lost = tree
+            .parent(start)
+            .filter(|p| before(*p))
+            .is_some_and(|p| has_spacer(tree, p, before) && !has_spacer(tree, p, after));
+        ex.added = (ex.added + gained).saturating_sub(usize::from(lost));
+        (ex.added <= limit).then_some(ex)
     }
 
     /// Rebuild the rows, the junctions and the cursor's row from the open
@@ -367,6 +439,7 @@ impl TreeView {
             rows.push(Row {
                 node,
                 collapsed: !tree.is_tip(node),
+                spacer: false,
             });
             farthest.0 = farthest.0.max(facts.depth(node) - depth);
             farthest.1 = farthest.1.max(facts.steps(node).saturating_sub(steps));
@@ -375,31 +448,48 @@ impl TreeView {
         if !self.open.contains(&self.shown) {
             row(&mut self.rows, self.shown);
         } else {
-            // Each frame: a node, its children still to visit, the rows of
-            // its first and last child, and the rows before it.
-            let mut stack = vec![(self.shown, tree.children(self.shown), None, 0, 0)];
-            while let Some(frame) = stack.last_mut() {
-                let y = match frame.1.next() {
-                    Some(c) if self.open.contains(&c) => {
-                        let before = self.rows.len();
-                        stack.push((c, tree.children(c), None, 0, before));
+            let open = &self.open;
+            let frame = |n: NodeId, before: usize| Frame {
+                n,
+                kids: tree.children(n),
+                first: None,
+                last: 0,
+                before,
+                placed: 0,
+                spacer_after: has_spacer(tree, n, |c| open.contains(&c)).then(|| kids(tree, n) / 2),
+                joint: None,
+            };
+            let mut stack = vec![frame(self.shown, 0)];
+            while let Some(top) = stack.last_mut() {
+                let y = match top.kids.next() {
+                    Some(c) if open.contains(&c) => {
+                        stack.push(frame(c, self.rows.len()));
                         continue;
                     }
                     Some(c) => row(&mut self.rows, c),
                     None => {
-                        let (n, _, first, last, before) = stack.pop().expect("a frame");
-                        let first = first.unwrap_or(last);
-                        let y = (first + last) / 2;
-                        self.junction.insert(n, y);
-                        self.span.insert(n, (first, last));
-                        let end = self.rows.len().saturating_sub(1).max(before);
-                        self.extent.insert(n, (before, end));
+                        let f = stack.pop().expect("a frame");
+                        let first = f.first.unwrap_or(f.last);
+                        let y = f.joint.unwrap_or((first + f.last) / 2);
+                        self.junction.insert(f.n, y);
+                        self.span.insert(f.n, (first, f.last));
+                        let end = self.rows.len().saturating_sub(1).max(f.before);
+                        self.extent.insert(f.n, (f.before, end));
                         y
                     }
                 };
-                if let Some(frame) = stack.last_mut() {
-                    frame.2.get_or_insert(y);
-                    frame.3 = y;
+                if let Some(top) = stack.last_mut() {
+                    top.first.get_or_insert(y);
+                    top.last = y;
+                    top.placed += 1;
+                    if top.spacer_after == Some(top.placed) {
+                        self.rows.push(Row {
+                            node: top.n,
+                            collapsed: false,
+                            spacer: true,
+                        });
+                        top.joint = Some(self.rows.len() - 1);
+                    }
                 }
             }
         }
@@ -437,7 +527,11 @@ impl TreeView {
     /// Move the cursor `by` rows, stopping at the first and last.
     pub fn step(&mut self, tree: &Tree, facts: &TreeFacts, by: isize) {
         if let Some(at) = self.at {
-            let to = at.saturating_add_signed(by).min(self.rows.len() - 1);
+            let mut to = at.saturating_add_signed(by).min(self.rows.len() - 1);
+            // A spacer is never first or last: step past it.
+            if self.rows[to].spacer {
+                to = if by > 0 { to + 1 } else { to - 1 };
+            }
             let from = self.cursor;
             self.cursor = self.rows[to].node;
             self.came_from.clear();
@@ -544,14 +638,21 @@ impl TreeView {
             self.cursor = self.zoom;
             return;
         };
-        let kids: Vec<usize> = path.iter().map(|&n| kids(tree, n)).collect();
-        let mut rows = 1 + kids.iter().map(|k| k - 1).sum::<usize>();
-        for (&n, &k) in path.iter().zip(&kids) {
+        let mut added = path_rows(tree, &path, self.cursor);
+        let mut rows = 1 + added.iter().sum::<usize>();
+        for (i, &n) in path.iter().enumerate() {
             if rows <= self.height {
                 break;
             }
-            rows -= k - 1;
+            rows -= added[i];
             self.cursor = n;
+            // The next node up now has the cursor, one row, below it:
+            // its spacer may come back.
+            if let Some(&up) = path.get(i + 1) {
+                let now = path_rows(tree, &[up], n)[0];
+                rows = rows - added[i + 1] + now;
+                added[i + 1] = now;
+            }
         }
     }
 
@@ -651,7 +752,9 @@ pub(crate) mod tests {
                     n = child;
                 }
                 let name = tree.label(n).unwrap_or_default();
-                if row.collapsed {
+                if row.spacer {
+                    "-".to_string()
+                } else if row.collapsed {
                     format!("▸{name}")
                 } else {
                     name.to_string()
@@ -676,9 +779,11 @@ pub(crate) mod tests {
 
     #[test]
     fn clades_open_largest_first_then_top_to_bottom() {
-        assert_eq!(fitted(T, 6), ["A", "B", "C", "D", "E", "F"]);
-        assert_eq!(fitted(T, 5), ["A", "B", "C", "▸D", "F"]);
-        assert_eq!(fitted(T, 4), ["▸A", "C", "▸D", "F"]);
+        // Spacer rows count: CDE opens first (+2), then AB (+2) does not
+        // fit in 6 but DE (+1, as CDE's spacer goes) does.
+        assert_eq!(fitted(T, 6), ["▸A", "C", "D", "-", "E", "F"]);
+        assert_eq!(fitted(T, 5), ["▸A", "C", "-", "▸D", "F"]);
+        assert_eq!(fitted(T, 4), ["▸A", "▸C", "F"]);
         assert_eq!(fitted(T, 3), ["▸A", "▸C", "F"]);
         assert_eq!(
             fitted(T, 1),
@@ -687,22 +792,115 @@ pub(crate) mod tests {
         );
     }
 
+    /// A random rooted binary tree of `n` tips named `t000000`…, with
+    /// random lengths, as Newick text; built and written without recursion.
+    pub(crate) fn random_tree_text(n: usize) -> String {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        // Nodes 0..n are tips; each later one joins two earlier ones.
+        let mut kids: Vec<(usize, usize)> = Vec::with_capacity(n);
+        let mut pool: Vec<usize> = (0..n).collect();
+        while pool.len() > 1 {
+            let i = next(pool.len());
+            let a = pool.swap_remove(i);
+            let j = next(pool.len());
+            let b = pool[j];
+            pool[j] = n + kids.len();
+            kids.push((a, b));
+        }
+        let mut text = String::with_capacity(n * 24);
+        // Work: a node to write, or a piece of text.
+        enum Work {
+            Node(usize),
+            Text(&'static str),
+            Length(usize),
+        }
+        let mut stack = vec![Work::Text(";"), Work::Node(pool[0])];
+        while let Some(work) = stack.pop() {
+            match work {
+                Work::Text(t) => text.push_str(t),
+                Work::Length(k) => text.push_str(&format!(":0.{:03}", k % 1000 + 1)),
+                Work::Node(v) if v < n => text.push_str(&format!("t{v:06}")),
+                Work::Node(v) => {
+                    let (a, b) = kids[v - n];
+                    text.push('(');
+                    stack.push(Work::Text(")"));
+                    stack.push(Work::Length(b * 13));
+                    stack.push(Work::Node(b));
+                    stack.push(Work::Text(","));
+                    stack.push(Work::Length(a * 11));
+                    stack.push(Work::Node(a));
+                }
+            }
+        }
+        text
+    }
+
+    #[test]
+    fn the_fit_counts_spacers_and_never_overflows() {
+        assert_eq!(fitted(T, 8), ["A", "-", "B", "C", "D", "-", "E", "F"]);
+        // The root opens (3 rows); then CDE (+1, +1 spacer); then AB (+1,
+        // +1 spacer) makes 7. DE would net +1 (its row and spacer, less
+        // CDE's spacer) and does not fit.
+        assert_eq!(fitted(T, 7), ["A", "-", "B", "C", "-", "▸D", "F"]);
+        for h in 3..40 {
+            let (_, _, v) = view(&random_tree_text(30), h);
+            assert!(v.rows.len() <= h, "height {h}: {} rows", v.rows.len());
+        }
+    }
+
+    #[test]
+    fn a_cherry_gets_a_spacer_row_for_its_joint() {
+        let (t, _, v) = view(T, 20);
+        assert_eq!(names(&t, &v), ["A", "-", "B", "C", "D", "-", "E", "F"]);
+        let ab = t.parent(tip(&t, "A")).unwrap();
+        assert_eq!(v.junction[&ab], 1);
+        assert!(!v.rows.first().unwrap().spacer && !v.rows.last().unwrap().spacer);
+    }
+
+    #[test]
+    fn an_even_polytomy_of_tips_gets_one_spacer_and_an_odd_one_none() {
+        assert_eq!(fitted("(A,B,C,D);", 10), ["A", "B", "-", "C", "D"]);
+        assert_eq!(fitted("(A,B,C);", 10), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn stepping_skips_spacers_and_paging_never_stops_on_one() {
+        let (t, f, mut v) = view(T, 20);
+        v.cursor = tip(&t, "A");
+        v.refit(&t, &f, 20);
+        v.step(&t, &f, 1);
+        assert_eq!(v.cursor, tip(&t, "B"));
+        v.step(&t, &f, -1);
+        assert_eq!(v.cursor, tip(&t, "A"));
+        v.cursor = tip(&t, "C");
+        v.refit(&t, &f, 20);
+        v.step(&t, &f, 2); // C, D, then a spacer: lands on E
+        assert_eq!(v.cursor, tip(&t, "E"));
+        assert!(!v.rows[v.cursor_row().unwrap()].spacer);
+    }
+
     #[test]
     fn clades_opened_or_closed_by_hand_stay_so() {
-        let (t, f, mut v) = view(T, 5);
+        let (t, f, mut v) = view(T, 7);
         v.cursor = t.parent(tip(&t, "A")).unwrap();
         v.toggle(&t, &f); // close AB
-        assert_eq!(names(&t, &v), ["▸A", "C", "D", "E", "F"]);
+        assert_eq!(names(&t, &v), ["▸A", "C", "D", "-", "E", "F"]);
         v.toggle(&t, &f); // and open it again
-        assert_eq!(names(&t, &v), ["A", "B", "C", "▸D", "F"]);
+        assert_eq!(names(&t, &v), ["A", "-", "B", "C", "-", "▸D", "F"]);
     }
 
     #[test]
     fn the_path_to_the_cursor_is_open_and_the_shown_clade_moves_down_when_it_cannot_fit() {
-        let (t, f, mut v) = view(T, 4);
+        let (t, f, mut v) = view(T, 5);
         v.cursor = tip(&t, "E");
-        v.refit(&t, &f, 4);
-        assert_eq!(names(&t, &v), ["C", "D", "E"]);
+        v.refit(&t, &f, 5);
+        assert_eq!(names(&t, &v), ["C", "D", "-", "E"]);
         assert_eq!(v.shown, t.parent(tip(&t, "C")).unwrap());
         assert_eq!(v.zoom, t.root(), "the zoom chosen by hand is unchanged");
         v.zoom_whole(&t, &f);
@@ -712,7 +910,21 @@ pub(crate) mod tests {
             (t.root(), de),
             "the cursor moves up to what fits"
         );
-        assert_eq!(names(&t, &v), ["▸A", "C", "▸D", "F"]);
+        assert_eq!(names(&t, &v), ["▸A", "C", "-", "▸D", "F"]);
+        assert_eq!(v.shown, t.root());
+    }
+
+    #[test]
+    fn the_cursor_moves_up_until_its_spacers_fit_too() {
+        // From E the path costs DE 2, CDE 1, root 2. With the cursor on
+        // DE, CDE gains a spacer: 1 + 2 + 2 > 4, so it moves up to CDE.
+        let (t, f, mut v) = view(T, 4);
+        v.cursor = tip(&t, "E");
+        v.refit(&t, &f, 4);
+        v.zoom_whole(&t, &f);
+        let cde = t.parent(tip(&t, "C")).unwrap();
+        assert_eq!((v.shown, v.cursor), (t.root(), cde));
+        assert!(v.rows.len() <= 4, "{:?}", names(&t, &v));
     }
 
     #[test]
@@ -740,7 +952,7 @@ pub(crate) mod tests {
                 .join(",")
         );
         let (t, f, mut v) = view(&text, 20);
-        assert_eq!(v.rows.len(), 1000);
+        assert_eq!(v.rows.len(), 1001, "1000 tips and the joint's spacer");
         v.step(&t, &f, 500);
         let row = v.cursor_row().unwrap();
         assert!((v.top..v.top + 20).contains(&row), "{row} {}", v.top);
@@ -843,8 +1055,10 @@ pub(crate) mod tests {
     #[test]
     fn a_search_opens_the_clades_that_hold_matches() {
         let doc = doc(&balanced(6));
-        let v = searched(&doc, "^t(3|40|62)$", 16);
-        assert!(v.rows.len() <= 16);
+        // 15 nodes open on the three paths: 16 rows, and a spacer at each
+        // match's cherry.
+        let v = searched(&doc, "^t(3|40|62)$", 19);
+        assert!(v.rows.len() <= 19);
         let matches = v.search.as_ref().unwrap().matches.clone();
         assert_eq!(matches.len(), 3);
         for m in matches {

@@ -5200,7 +5200,8 @@ mod tests {
     fn the_wheel_moves_the_cursor_three_rows() {
         let (mut app, _dir) = with_tree(T6);
         app.handle_event(&wheel(MouseEventKind::ScrollDown, NONE));
-        assert_eq!(tree_view(&app).cursor, tip_of(&app, "D"));
+        // A, the AB spacer, B, C: a spacer is a screen row like any other.
+        assert_eq!(tree_view(&app).cursor, tip_of(&app, "C"));
     }
 
     #[test]
@@ -5467,7 +5468,7 @@ mod tests {
     #[test]
     fn shared_names_are_acted_on_by_number_and_replay_to_the_same_tree() {
         let (mut app, dir) = with_tree("((A,A),(B,C));");
-        put_cursor_row(&mut app, 1); // the second A
+        put_cursor_row(&mut app, 2); // the second A, below the spacer
         type_str(&mut app, "d");
         assert_eq!(last(&app), "tree prune --node 4");
         let replayed = replay_into_fresh_session(&app, &dir);

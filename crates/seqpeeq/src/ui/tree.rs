@@ -272,7 +272,8 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         width,
     };
     let end = (top + height).min(view.rows.len());
-    for y in top.min(end)..end {
+    // A spacer row holds only its node's joint, drawn with the open nodes.
+    for y in (top.min(end)..end).filter(|&y| !view.rows[y].spacer) {
         let (from, to) = g.row(doc, view, y);
         lines.branch(from, to, y, LEFT | RIGHT);
     }
@@ -316,7 +317,7 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         .search
         .as_ref()
         .filter(|search| search.revision == doc.revision());
-    for y in top.min(end)..end {
+    for y in (top.min(end)..end).filter(|&y| !view.rows[y].spacer) {
         let row = view.rows[y];
         let (from, to) = g.row(doc, view, y);
         if row.collapsed {
@@ -410,6 +411,9 @@ pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&s
 pub fn row_text(doc: &TreeDoc, view: &TreeView, row: &Row) -> String {
     let (tree, facts) = (doc.tree(), doc.facts());
     let n = row.node;
+    if row.spacer {
+        return String::new();
+    }
     if !row.collapsed {
         return tree.label(n).unwrap_or_default().to_string();
     }
@@ -458,7 +462,7 @@ pub fn hit(
             return Some(n);
         }
     }
-    if y >= view.rows.len() {
+    if y >= view.rows.len() || view.rows[y].spacer {
         return None;
     }
     let (from, _) = g.row(doc, view, y);
@@ -491,7 +495,7 @@ pub fn node_position(
 mod tests {
     use super::*;
     use crate::tree_view::TreeSearch;
-    use crate::tree_view::tests::{Doc, T, doc, tip};
+    use crate::tree_view::tests::{Doc, T, doc, random_tree_text, tip};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use unicode_width::UnicodeWidthStr;
@@ -582,6 +586,35 @@ mod tests {
     }
 
     #[test]
+    fn a_cherry_draws_one_child_up_and_one_down() {
+        let screen = draw("((A,B),C);", 30, 6);
+        let lines: Vec<&str> = screen.lines().collect();
+        assert!(
+            lines[1].contains('┌') && lines[1].ends_with(" A"),
+            "{screen}"
+        );
+        assert!(
+            lines[2].contains('┤') && !lines[2].contains(['A', 'B']),
+            "{screen}"
+        );
+        assert!(
+            lines[3].contains('└') && lines[3].ends_with(" B"),
+            "{screen}"
+        );
+        assert!(!screen.contains('┬') && !screen.contains('┼'), "{screen}");
+    }
+
+    #[test]
+    fn a_click_on_a_spacer_hits_the_joint_or_nothing() {
+        let (doc, view, layout) = laid_out("((A,B),C);", 30, 6);
+        let doc = doc.get();
+        let ab = doc.tree().parent(tip(doc.tree(), "A")).unwrap();
+        let (x, y) = node_position(&layout, doc, &view, ab).unwrap();
+        assert_eq!(hit(&layout, doc, &view, x, y), Some(ab));
+        assert_eq!(hit(&layout, doc, &view, layout.rows.right() - 1, y), None);
+    }
+
+    #[test]
     fn collapsed_clades_say_their_size_and_ends_and_matches() {
         let screen = draw_with(T6, 60, 4, |doc, v| v.search = Some(search(doc, "D|E")));
         assert!(screen.contains("▸ 3 tips  C … E  (2 match)"), "{screen}");
@@ -650,55 +683,6 @@ mod tests {
                 .all(|l| l.starts_with(" ├") || l.starts_with(" └")),
             "{screen}"
         );
-    }
-
-    /// A random rooted binary tree of `n` tips named `t000000`…, with
-    /// random lengths, as Newick text; built and written without recursion.
-    fn random_tree_text(n: usize) -> String {
-        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
-        let mut next = move |below: usize| {
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            (seed % below as u64) as usize
-        };
-        // Nodes 0..n are tips; each later one joins two earlier ones.
-        let mut kids: Vec<(usize, usize)> = Vec::with_capacity(n);
-        let mut pool: Vec<usize> = (0..n).collect();
-        while pool.len() > 1 {
-            let i = next(pool.len());
-            let a = pool.swap_remove(i);
-            let j = next(pool.len());
-            let b = pool[j];
-            pool[j] = n + kids.len();
-            kids.push((a, b));
-        }
-        let mut text = String::with_capacity(n * 24);
-        // Work: a node to write, or a piece of text.
-        enum Work {
-            Node(usize),
-            Text(&'static str),
-            Length(usize),
-        }
-        let mut stack = vec![Work::Text(";"), Work::Node(pool[0])];
-        while let Some(work) = stack.pop() {
-            match work {
-                Work::Text(t) => text.push_str(t),
-                Work::Length(k) => text.push_str(&format!(":0.{:03}", k % 1000 + 1)),
-                Work::Node(v) if v < n => text.push_str(&format!("t{v:06}")),
-                Work::Node(v) => {
-                    let (a, b) = kids[v - n];
-                    text.push('(');
-                    stack.push(Work::Text(")"));
-                    stack.push(Work::Length(b * 13));
-                    stack.push(Work::Node(b));
-                    stack.push(Work::Text(","));
-                    stack.push(Work::Length(a * 11));
-                    stack.push(Work::Node(a));
-                }
-            }
-        }
-        text
     }
 
     /// `(t0:1,(t1:1,(…,t{n-1}:1)…));`, written in one pass.
