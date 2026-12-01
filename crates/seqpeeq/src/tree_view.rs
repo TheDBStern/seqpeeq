@@ -189,14 +189,26 @@ fn has_spacer(tree: &Tree, n: NodeId, open: impl Fn(NodeId) -> bool) -> bool {
     middle(tree, n).is_some_and(|(a, b)| one_row(tree, a, &open) && one_row(tree, b, &open))
 }
 
+/// Whether `n` has exactly one child.
+fn unary(tree: &Tree, n: NodeId) -> bool {
+    tree.children(n).nth(1).is_none()
+}
+
 /// The rows each node on `path` (from `path_up`) adds when open with only
-/// the path below it open: its other children, and its spacer.
+/// the path below it open: its other children, and its spacer. The node
+/// below on the path is one row when it is the cursor or a unary chain
+/// down to it.
 fn path_rows(tree: &Tree, path: &[NodeId], cursor: NodeId) -> Vec<usize> {
+    let mut below_one_row = true;
     path.iter()
         .enumerate()
         .map(|(i, &n)| {
             let below = if i == 0 { cursor } else { path[i - 1] };
-            let spacer = middle(tree, n).is_some_and(|(a, b)| i == 0 || (a != below && b != below));
+            if i > 0 {
+                below_one_row = below_one_row && unary(tree, below);
+            }
+            let spacer =
+                middle(tree, n).is_some_and(|(a, b)| below_one_row || (a != below && b != below));
             kids(tree, n) - 1 + usize::from(spacer)
         })
         .collect()
@@ -420,10 +432,13 @@ impl TreeView {
             .iter()
             .filter(|&&m| has_spacer(tree, m, after))
             .count();
-        let lost = tree
-            .parent(start)
-            .filter(|p| before(*p))
-            .is_some_and(|p| has_spacer(tree, p, before) && !has_spacer(tree, p, after));
+        // Up through open unary nodes, which pass one row on: the first
+        // node above them with more children is the one that may lose it.
+        let mut up = tree.parent(start).filter(|&p| before(p));
+        while let Some(p) = up.filter(|&p| unary(tree, p)) {
+            up = tree.parent(p).filter(|&q| before(q));
+        }
+        let lost = up.is_some_and(|p| has_spacer(tree, p, before) && !has_spacer(tree, p, after));
         ex.added = (ex.added + gained).saturating_sub(usize::from(lost));
         (ex.added <= limit).then_some(ex)
     }
@@ -655,12 +670,16 @@ impl TreeView {
             }
             rows -= added[i];
             self.cursor = n;
-            // The next node up now has the cursor, one row, below it:
-            // its spacer may come back.
-            if let Some(&up) = path.get(i + 1) {
-                let now = path_rows(tree, &[up], n)[0];
-                rows = rows - added[i + 1] + now;
-                added[i + 1] = now;
+            // The nodes up to the first that is not unary now have the
+            // cursor, one row, below them: their spacers may come back.
+            let rest = &path[(i + 1).min(path.len())..];
+            let last = rest
+                .iter()
+                .position(|&m| !unary(tree, m))
+                .map_or(rest.len(), |j| j + 1);
+            for (j, now) in path_rows(tree, &rest[..last], n).into_iter().enumerate() {
+                rows = rows - added[i + 1 + j] + now;
+                added[i + 1 + j] = now;
             }
         }
     }
@@ -861,6 +880,26 @@ pub(crate) mod tests {
             let (_, _, v) = view(&random_tree_text(30), h);
             assert!(v.rows.len() <= h, "height {h}: {} rows", v.rows.len());
         }
+    }
+
+    #[test]
+    fn a_spacer_lost_through_a_unary_chain_is_counted() {
+        // G's middle child U is a unary chain to X; the root's middle child
+        // W is a unary chain to G. Opening G or X takes away the spacer of
+        // the node above the chain, and the fit must count that.
+        let text = "(((((A,B)X)U,C)G),D);";
+        assert_eq!(fitted(text, 6), ["A", "-", "B", "C", "D"]);
+    }
+
+    #[test]
+    fn a_path_through_a_unary_node_counts_its_spacer() {
+        // With the cursor on A, U is one row, so P gets a spacer: A, -, B
+        // is 3 rows and does not fit in 2.
+        let (t, f, mut v) = view("(((A)U,B)P,(C,D)Q);", 2);
+        v.cursor = tip(&t, "A");
+        v.refit(&t, &f, 2);
+        assert!(v.rows.len() <= 2, "{:?}", names(&t, &v));
+        assert_eq!(v.shown, t.parent(tip(&t, "A")).unwrap());
     }
 
     #[test]
