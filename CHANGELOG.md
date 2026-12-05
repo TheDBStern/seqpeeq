@@ -13,6 +13,7 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ### Changed
 
+- The `?` help is a table of one key and its effect per row, in two columns when the window is wide enough.
 - Each pair of tips in a tree now joins on a row of its own between them, so one goes up and one goes down instead of
   one carrying straight on from the parent's branch (#24). A tree takes a few more rows; fitting it to the screen
   counts them.
