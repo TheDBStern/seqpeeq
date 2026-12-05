@@ -407,6 +407,9 @@ pub struct App {
     /// Whether that button is the right one, picking sequences or columns:
     /// the run it picks is kept as picks when it comes up.
     picking: bool,
+    /// The band of a wrapped grid the drag started in. The drag stays in
+    /// it: past any of its edges, the screen moves on.
+    drag_band: u16,
 }
 
 impl App {
@@ -442,6 +445,7 @@ impl App {
             gathering: Vec::new(),
             history: History::default(),
             dragging: false,
+            drag_band: 0,
             picking: false,
         }
     }
@@ -1748,6 +1752,38 @@ impl App {
         }));
     }
 
+    /// `W`: wrap the grid into one more band, back to none after the most,
+    /// and say how many there are.
+    fn cycle_wrap(&mut self) {
+        let Some(view) = self.view_mut() else {
+            return;
+        };
+        view.cycle_wrap();
+        let (wanted, zoomed) = (view.wrap, view.zoom > 0);
+        // The status takes lines from the body, so the bands that fit are
+        // counted with the new one in place.
+        self.status = match wanted {
+            1 => "wrap off".to_string(),
+            _ if zoomed => format!("wrap: {wanted} bands (zoom in to see)"),
+            _ => format!("wrap: {wanted} bands"),
+        };
+        // A longer message can take another line in turn, so count again
+        // until the count it gives is the one shown.
+        // At most one try per band wanted.
+        for _ in 0..u32::from(wanted) {
+            if zoomed {
+                break;
+            }
+            let fit = ui::grid_of(self).map_or(1, |layout| layout.bands);
+            let said = format!("wrap: {wanted} bands, {fit} fit");
+            if fit >= wanted || self.status == said {
+                break;
+            }
+            self.status = said;
+        }
+        self.reveal();
+    }
+
     /// A key that acts on the alignment on the visible tab.
     fn grid_key(&mut self, key: &KeyEvent) {
         let Some(aln) = self.shape() else {
@@ -1771,6 +1807,7 @@ impl App {
             KeyCode::Char('w') => return self.start_save(),
             KeyCode::Char('u') => return self.act(Command::Undo),
             KeyCode::Char('U') => return self.act(Command::Redo),
+            KeyCode::Char('W') => return self.cycle_wrap(),
             KeyCode::Char('s') => {
                 return self.act(Command::Msa(MsaCmd::Sort {
                     by: SortKey::Identity,
@@ -1868,7 +1905,8 @@ impl App {
         // Few terminals report sideways scrolling; many pass on the wheel
         // with Shift or Alt held instead. Some, Apple's Terminal among them,
         // pass on neither: there the wheel over the column numbers does.
-        let over_ruler = ui::grid_of(self).is_some_and(|layout| mouse.row == layout.ruler.y);
+        let over_ruler = ui::grid_of(self)
+            .is_some_and(|layout| (0..layout.bands).any(|k| mouse.row == layout.band(k).ruler.y));
         let sideways = over_ruler
             || mouse
                 .modifiers
@@ -2308,6 +2346,10 @@ impl App {
         let screen = grid::screen_shape(&layout);
         let was_dragging = self.dragging;
         let mut picking = self.picking;
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            self.drag_band = grid::band_near(&layout, mouse.row);
+        }
+        let k = self.drag_band.min(layout.bands.saturating_sub(1));
         let Some(view) = self.view_mut() else {
             return;
         };
@@ -2378,14 +2420,16 @@ impl App {
             }
             MouseEventKind::Drag(MouseButton::Left | MouseButton::Right) if was_dragging => {
                 let kind = view.select.map_or(SelKind::Block, |select| select.kind);
-                let cells = layout.cells;
+                let (x, y) = (mouse.column, mouse.row);
+                // Wrapped, the drag stays in the band it started in, whose
+                // edges move the screen as the unwrapped grid's do.
+                let cells = layout.band(k).cells;
                 if cells.is_empty() {
                     return;
                 }
                 // Past an edge, the screen first moves one step that way.
                 // There is nothing right of the cells to drag onto, so their
                 // last column stands in for "further right".
-                let (x, y) = (mouse.column, mouse.row);
                 let down = match () {
                     _ if kind == SelKind::Cols => 0,
                     _ if y < cells.top() => -1,
@@ -2398,15 +2442,33 @@ impl App {
                     _ if x + 1 >= cells.right() => 1,
                     _ => 0,
                 };
+                let left = view.left;
                 view.scroll(down, right, aln, screen);
-                // Then the cursor goes to the cell nearest the pointer.
+                // Where the screen can go no further, the drag goes on
+                // across the bands instead, a column at a time: the first
+                // and last columns are in other bands than its own.
+                let stuck = view.left == left;
                 let column = x.clamp(cells.left(), cells.right() - 1) - cells.x;
                 let line = y.clamp(cells.top(), cells.bottom() - 1) - cells.y;
                 let to = Cell {
                     row: (view.top + line as usize * view.scale.rows)
                         .min(aln.rows.saturating_sub(1)),
-                    col: (view.left + column as usize * view.scale.cols)
+                    col: (grid::band_left(&layout, view, k) + column as usize * view.scale.cols)
                         .min(aln.cols.saturating_sub(1)),
+                };
+                let to = match right {
+                    1 if stuck => Cell {
+                        col: to
+                            .col
+                            .max(view.cursor.col + view.scale.cols)
+                            .min(aln.cols.saturating_sub(1)),
+                        ..to
+                    },
+                    -1 if stuck => Cell {
+                        col: to.col.min(view.cursor.col.saturating_sub(view.scale.cols)),
+                        ..to
+                    },
+                    _ => to,
                 };
                 if view.select.is_none() {
                     view.start_run(kind);
@@ -3350,6 +3412,197 @@ mod tests {
         (0..40)
             .map(|i| format!(">s{i}\n{}\n", "ACGT".repeat(75)))
             .collect()
+    }
+
+    /// `W` as a terminal sends it: Shift held.
+    fn wrap_key() -> Event {
+        Event::Key(KeyEvent::new(KeyCode::Char('W'), KeyModifiers::SHIFT))
+    }
+
+    #[test]
+    fn w_cycles_the_bands_and_says_how_many_fit() {
+        let (mut app, _dir) = with_text(&big());
+        let width = app.screen_shape().cols;
+        app.handle_event(&wrap_key());
+        assert_eq!(active_layout(&app).bands, 2);
+        assert_eq!(app.screen_shape().cols, 2 * width);
+        assert_eq!(app.status, "wrap: 2 bands");
+        app.handle_event(&wrap_key());
+        assert_eq!(app.status, "wrap: 3 bands, 2 fit");
+        app.handle_event(&wrap_key());
+        app.handle_event(&wrap_key());
+        assert_eq!(active_layout(&app).bands, 1);
+        assert_eq!(app.status, "wrap off");
+        assert_eq!(app.screen_shape().cols, width);
+    }
+
+    #[test]
+    fn shift_right_pages_by_every_band() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let wrapped = app.screen_shape().cols;
+        app.handle_event(&Event::Key(KeyEvent::new(
+            KeyCode::Right,
+            KeyModifiers::SHIFT,
+        )));
+        assert_eq!(view(&app).left, wrapped);
+        assert_eq!(view(&app).cursor.col, wrapped);
+    }
+
+    #[test]
+    fn the_wheel_over_a_lower_band_ruler_scrolls_sideways() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let ruler = active_layout(&app).band(1).ruler;
+        app.handle_event(&mouse(
+            MouseEventKind::ScrollDown,
+            (ruler.x + 5, ruler.y),
+            NONE,
+        ));
+        assert_eq!((view(&app).left, view(&app).top), (10, 0));
+    }
+
+    #[test]
+    fn a_click_in_a_lower_band_puts_the_cursor_on_its_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let cells = l.band(1).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        let col = l.cells.width as usize + 2;
+        assert_eq!(view(&app).cursor, Cell { row: 1, col });
+    }
+
+    #[test]
+    fn a_drag_in_a_lower_band_selects_its_cells_without_scrolling() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let (cells, w) = (l.band(1).cells, l.cells.width as usize);
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        app.handle_event(&mouse(drag, (cells.x + 5, cells.y + 2), NONE));
+        assert_eq!((view(&app).top, view(&app).left), (0, 0));
+        assert_eq!(view(&app).cursor, Cell { row: 2, col: w + 5 });
+    }
+
+    #[test]
+    fn a_column_drag_on_a_lower_ruler_picks_its_columns() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let (ruler, w) = (l.band(1).ruler, l.cells.width as usize);
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        app.handle_event(&mouse(press, (ruler.x + 2, ruler.y), NONE));
+        app.handle_event(&mouse(drag, (ruler.x + 6, ruler.y), NONE));
+        assert_eq!(view(&app).left, 0);
+        assert_eq!(view(&app).cursor.col, w + 6);
+    }
+
+    #[test]
+    fn a_drag_past_the_bottom_of_its_band_scrolls_rows() {
+        // The pointer going on into the band below still means "further
+        // down" for a drag that started in the band above.
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let (cells, below) = (l.cells, l.band(1).cells);
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        app.handle_event(&mouse(drag, (cells.x + 4, below.y + 1), NONE));
+        assert_eq!((view(&app).top, view(&app).left), (1, 0));
+        let last_line = cells.height as usize - 1;
+        assert_eq!(
+            view(&app).cursor,
+            Cell {
+                row: 1 + last_line,
+                col: 4
+            }
+        );
+    }
+
+    #[test]
+    fn a_drag_to_the_edge_of_its_band_scrolls_columns() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let cells = active_layout(&app).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        app.handle_event(&mouse(drag, (cells.right() - 1, cells.y + 1), NONE));
+        assert_eq!((view(&app).top, view(&app).left), (0, 1));
+        assert_eq!(view(&app).cursor.col, cells.width as usize);
+        // A drag in the lower band scrolls back at its left edge.
+        let lower = active_layout(&app).band(1).cells;
+        app.handle_event(&mouse(MouseEventKind::Up(MouseButton::Left), (0, 0), NONE));
+        app.handle_event(&mouse(press, (lower.x + 3, lower.y + 1), NONE));
+        app.handle_event(&mouse(drag, (lower.x.saturating_sub(1), lower.y + 1), NONE));
+        assert_eq!(view(&app).left, 0);
+    }
+
+    #[test]
+    fn the_fit_count_matches_the_bands_shown() {
+        // A narrow terminal, where the longer status takes another line.
+        let (mut app, _dir) = with_text(&big());
+        app.resize(Size::new(17, 12));
+        for _ in 0..3 {
+            app.handle_event(&wrap_key());
+            let shown = active_layout(&app).bands;
+            let wanted = view(&app).wrap;
+            if shown < wanted {
+                assert!(
+                    app.status.ends_with(&format!("{shown} fit")),
+                    "{wanted} wanted, {shown} shown: {:?}",
+                    app.status
+                );
+            }
+        }
+    }
+
+    /// Drag with the left button held at `at`, `times` times over.
+    fn drag_at(app: &mut App, at: (u16, u16), times: usize) {
+        for _ in 0..times {
+            app.handle_event(&mouse(MouseEventKind::Drag(MouseButton::Left), at, NONE));
+        }
+    }
+
+    #[test]
+    fn a_drag_in_the_top_band_reaches_the_last_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let cells = active_layout(&app).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        drag_at(&mut app, (cells.right() - 1, cells.y + 1), 400);
+        assert_eq!(view(&app).cursor.col, 299);
+    }
+
+    #[test]
+    fn a_drag_in_a_lower_band_reaches_the_first_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let lower = active_layout(&app).band(1).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (lower.x + 2, lower.y + 1), NONE));
+        drag_at(&mut app, (lower.x - 1, lower.y + 1), 400);
+        assert_eq!(view(&app).cursor.col, 0);
+        assert_eq!(view(&app).left, 0);
+    }
+
+    #[test]
+    fn zooming_out_and_in_keeps_the_wrap() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        app.handle_event(&key('-'));
+        assert_eq!(active_layout(&app).bands, 1);
+        app.handle_event(&wrap_key());
+        assert_eq!(app.status, "wrap: 3 bands (zoom in to see)");
+        app.handle_event(&key('+'));
+        assert_eq!(active_layout(&app).bands, 2);
     }
 
     #[test]

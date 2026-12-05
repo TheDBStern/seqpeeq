@@ -30,6 +30,7 @@ pub fn draw_overview(
         names,
         score,
         cells,
+        ..
     } = layout;
     let aln = Shape::of(alignment);
     let (per_line, per_cell) = (view.scale.rows, view.scale.cols);

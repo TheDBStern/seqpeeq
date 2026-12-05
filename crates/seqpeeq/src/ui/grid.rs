@@ -30,6 +30,58 @@ pub struct GridLayout {
     pub score: Rect,
     /// The residues.
     pub cells: Rect,
+    /// How many bands the grid is wrapped into; 1 unless wrapped. The
+    /// rectangles above are the first band's.
+    pub bands: u16,
+    /// Lines from one band's ruler to the next.
+    pub stride: u16,
+}
+
+/// The fewest sequence lines a band keeps when there are several.
+pub const MIN_BAND_LINES: u16 = 3;
+
+/// The most bands the grid wraps into.
+pub const MAX_BANDS: u16 = 4;
+
+impl GridLayout {
+    /// Band `k` as a layout of one band.
+    pub fn band(&self, k: u16) -> GridLayout {
+        let down = |r: Rect| Rect {
+            y: r.y + k * self.stride,
+            ..r
+        };
+        GridLayout {
+            ruler: down(self.ruler),
+            numbers: down(self.numbers),
+            names: down(self.names),
+            score: down(self.score),
+            cells: down(self.cells),
+            bands: 1,
+            stride: self.stride,
+        }
+    }
+}
+
+/// Lay the grid out in `body` wrapped into as many of `wanted` bands as fit,
+/// one blank line apart. Each band shows the same sequences and carries on
+/// the columns of the band above. A band is never taller than its
+/// sequences need, so few sequences make short bands at the top.
+pub fn wrapped_layout(body: Rect, rows: usize, name_width: u16, wanted: u16) -> GridLayout {
+    for n in (2..=wanted.min(MAX_BANDS)).rev() {
+        let Some(height) = ((body.height + 1) / n).checked_sub(1) else {
+            continue;
+        };
+        if height < MIN_BAND_LINES + 1 {
+            continue;
+        }
+        let height = height.min(u16::try_from(rows).unwrap_or(u16::MAX).saturating_add(1));
+        return GridLayout {
+            bands: n,
+            stride: height + 1,
+            ..grid_layout(Rect { height, ..body }, rows, name_width, 0)
+        };
+    }
+    grid_layout(body, rows, name_width, 0)
 }
 
 /// Lay the grid out in `body` for an alignment of `rows` sequences, with
@@ -75,14 +127,17 @@ pub fn grid_layout(body: Rect, rows: usize, name_width: u16, score_width: u16) -
             ..below
         },
         cells,
+        bands: 1,
+        stride: body.height,
     }
 }
 
-/// How many rows and columns of residues the layout shows.
+/// How many rows and columns of residues the layout shows: every band's
+/// columns, one after another.
 pub fn screen_shape(layout: &GridLayout) -> Shape {
     Shape {
         rows: layout.cells.height as usize,
-        cols: layout.cells.width as usize,
+        cols: layout.cells.width as usize * layout.bands as usize,
     }
 }
 
@@ -101,11 +156,42 @@ pub enum Hit {
 /// go by the same layout, so they cannot disagree. Zoomed out, a line is
 /// `view.scale.rows` sequences and a cell `view.scale.cols` columns, and
 /// the hit is the first of them.
+///
+/// Wrapped, the band holding `y` is found first; it shows the columns
+/// after those of the bands above, and the blank line under it is outside.
 pub fn hit(layout: &GridLayout, view: &MsaView, aln: Shape, x: u16, y: u16) -> Hit {
+    let Some(below) = y.checked_sub(layout.ruler.y) else {
+        return hit_band(layout, view, view.left, aln, x, y);
+    };
+    let k = below / layout.stride.max(1);
+    if layout.bands <= 1 || k >= layout.bands {
+        return hit_band(layout, view, view.left, aln, x, y);
+    }
+    let band = layout.band(k);
+    if y >= band.cells.bottom() {
+        return Hit::Outside;
+    }
+    hit_band(&band, view, band_left(layout, view, k), aln, x, y)
+}
+
+/// The first column band `k` shows.
+pub fn band_left(layout: &GridLayout, view: &MsaView, k: u16) -> usize {
+    view.left + k as usize * layout.cells.width as usize * view.scale.cols
+}
+
+/// The band nearest line `y`: a line between two bands goes with the one
+/// above, and lines above or below them all with the first or last.
+pub fn band_near(layout: &GridLayout, y: u16) -> u16 {
+    let below = y.saturating_sub(layout.ruler.y);
+    (below / layout.stride.max(1)).min(layout.bands.saturating_sub(1))
+}
+
+/// What is at (`x`, `y`) in one band whose first column is `left`.
+fn hit_band(layout: &GridLayout, view: &MsaView, left: usize, aln: Shape, x: u16, y: u16) -> Hit {
     let cells = layout.cells;
     let col = (cells.left()..cells.right())
         .contains(&x)
-        .then(|| view.left + (x - cells.x) as usize * view.scale.cols)
+        .then(|| left + (x - cells.x) as usize * view.scale.cols)
         .filter(|&col| col < aln.cols);
     if layout.ruler.contains(Position::new(x, y)) {
         return col.map_or(Hit::Outside, Hit::Ruler);
@@ -127,13 +213,20 @@ pub fn hit(layout: &GridLayout, view: &MsaView, aln: Shape, x: u16, y: u16) -> H
     }
 }
 
-/// Where on screen the cursor's cell is, if it is on screen.
+/// Where on screen the cursor's cell is, if it is on screen: wrapped, in
+/// the band holding its column.
 pub fn cursor_position(layout: &GridLayout, view: &MsaView) -> Option<Position> {
     let cells = layout.cells;
     let row = view.cursor.row.checked_sub(view.top)? / view.scale.rows;
-    let col = view.cursor.col.checked_sub(view.left)? / view.scale.cols;
-    (row < cells.height as usize && col < cells.width as usize)
-        .then(|| Position::new(cells.x + col as u16, cells.y + row as u16))
+    let along = view.cursor.col.checked_sub(view.left)? / view.scale.cols;
+    let width = (cells.width as usize).max(1);
+    let (k, col) = (along / width, along % width);
+    (row < cells.height as usize && col < cells.width as usize && k < layout.bands as usize).then(
+        || {
+            let band = layout.band(k as u16).cells;
+            Position::new(band.x + col as u16, band.y + row as u16)
+        },
+    )
 }
 
 /// `text` cut to `width` display columns, ending in `…` if anything was
@@ -164,8 +257,9 @@ pub(super) fn fit(text: &str, width: usize) -> String {
     out
 }
 
-/// Draw the alignment in `body`. Only the rows and columns on screen are
-/// read, so the cost does not depend on the size of the alignment.
+/// Draw the alignment in `layout`, each band of it carrying on the columns
+/// of the one above. Only the rows and columns on screen are read, so the
+/// cost does not depend on the size of the alignment.
 ///
 /// `conserved` is the count of columns to shade by, when one is ready.
 pub fn draw_grid(
@@ -173,9 +267,23 @@ pub fn draw_grid(
     alignment: &Alignment,
     view: &MsaView,
     conserved: Option<&Conservation>,
-    body: Rect,
+    layout: &GridLayout,
 ) {
-    let layout = grid_layout(body, alignment.rows(), view.name_width, 0);
+    for k in 0..layout.bands {
+        let left = band_left(layout, view, k);
+        draw_band(frame, alignment, view, conserved, layout.band(k), left);
+    }
+}
+
+/// Draw one band of the grid, its first column `left`.
+fn draw_band(
+    frame: &mut Frame,
+    alignment: &Alignment,
+    view: &MsaView,
+    conserved: Option<&Conservation>,
+    layout: GridLayout,
+    left: usize,
+) {
     let GridLayout {
         ruler,
         numbers,
@@ -204,7 +312,7 @@ pub fn draw_grid(
     // column, left out where it would run into the next or off the edge.
     let mut free_from = ruler.x;
     for offset in 0..ruler.width {
-        let col = view.left + offset as usize;
+        let col = left + offset as usize;
         if col >= alignment.cols() {
             break;
         }
@@ -276,10 +384,10 @@ pub fn draw_grid(
             buffer.set_style(label, palette::SELECTED);
         }
         residues.clear();
-        let on_screen = view.left..view.left + cells.width as usize;
+        let on_screen = left..left + cells.width as usize;
         alignment.residues(row, on_screen, &mut residues);
         for (offset, &residue) in residues.iter().enumerate() {
-            let col = view.left + offset;
+            let col = left + offset;
             let style = match colouring {
                 _ if is_selected(Cell { row, col }) => palette::SELECTED,
                 Colouring::Plain => Style::new(),
@@ -314,7 +422,7 @@ pub fn draw_grid(
         let typing = Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
         for col in alignment.cols()..alignment.cols() + added {
             let Some(offset) = col
-                .checked_sub(view.left)
+                .checked_sub(left)
                 .filter(|&offset| offset < cells.width as usize)
             else {
                 continue;
@@ -358,6 +466,98 @@ mod tests {
             assert!(tiny.cells.right() <= w && tiny.cells.bottom() <= h);
             assert!(tiny.names.right() <= w && tiny.numbers.right() <= w);
         }
+    }
+
+    #[test]
+    fn one_band_is_the_plain_grid() {
+        let body = Rect::new(0, 1, 80, 30);
+        assert_eq!(
+            wrapped_layout(body, 50, 24, 1),
+            grid_layout(body, 50, 24, 0)
+        );
+    }
+
+    #[test]
+    fn bands_split_the_height_with_a_blank_line_between() {
+        // 30 lines, 3 bands: stride 10, each band 9 lines (ruler + 8 sequences).
+        let l = wrapped_layout(Rect::new(0, 1, 80, 30), 50, 24, 3);
+        assert_eq!((l.bands, l.stride), (3, 10));
+        assert_eq!(l.ruler, Rect::new(28, 1, 52, 1));
+        assert_eq!(l.cells.height, 8);
+        assert_eq!(l.band(2).ruler.y, 21);
+        assert_eq!(l.band(2).cells, Rect::new(28, 22, 52, 8));
+        assert_eq!(screen_shape(&l), Shape { rows: 8, cols: 156 });
+    }
+
+    #[test]
+    fn too_short_a_body_gives_fewer_bands() {
+        // 10 lines: 4 bands would leave 1 sequence line each; 2 bands leave 3.
+        assert_eq!(wrapped_layout(Rect::new(0, 0, 80, 10), 50, 24, 4).bands, 2);
+        assert_eq!(wrapped_layout(Rect::new(0, 0, 80, 6), 50, 24, 4).bands, 1);
+    }
+
+    #[test]
+    fn a_tiny_body_never_gets_bands_bigger_than_itself() {
+        for height in 0..4 {
+            for wanted in 2..=MAX_BANDS {
+                let body = Rect::new(0, 0, 40, height);
+                let l = wrapped_layout(body, 50, 24, wanted);
+                assert_eq!(l.bands, 1, "height {height}, {wanted} wanted");
+                assert!(l.cells.bottom() <= body.bottom());
+            }
+        }
+    }
+
+    #[test]
+    fn few_sequences_make_short_bands() {
+        // 5 sequences: each band is a ruler and 5 lines, stacked at the top.
+        let l = wrapped_layout(Rect::new(0, 1, 80, 40), 5, 24, 4);
+        assert_eq!((l.bands, l.stride, l.cells.height), (4, 7, 5));
+    }
+
+    #[test]
+    fn a_position_in_a_lower_band_maps_to_its_columns() {
+        // Stride 10, cells from x 28 and 52 wide.
+        let l = wrapped_layout(Rect::new(0, 1, 80, 30), 50, 24, 3);
+        let aln = Shape {
+            rows: 50,
+            cols: 500,
+        };
+        let mut view = MsaView::new();
+        view.left = 7;
+        view.top = 1;
+        assert_eq!(
+            hit(&l, &view, aln, 28, 12),
+            Hit::Cell(Cell { row: 1, col: 59 })
+        );
+        assert_eq!(hit(&l, &view, aln, 30, 11), Hit::Ruler(61));
+        assert_eq!(hit(&l, &view, aln, 5, 13), Hit::Name(2));
+        assert_eq!(
+            hit(&l, &view, aln, 30, 10),
+            Hit::Outside,
+            "the blank line between bands"
+        );
+        assert_eq!(
+            hit(&l, &view, aln, 30, 31),
+            Hit::Outside,
+            "below the last band"
+        );
+        let short = Shape { rows: 50, cols: 70 };
+        assert_eq!(
+            hit(&l, &view, short, 60, 22),
+            Hit::Outside,
+            "past the last column"
+        );
+    }
+
+    #[test]
+    fn the_cursor_shows_in_the_band_holding_its_column() {
+        let l = wrapped_layout(Rect::new(0, 1, 80, 30), 50, 24, 3);
+        let mut view = MsaView::new();
+        view.cursor = Cell { row: 2, col: 52 }; // the first column of band 1
+        assert_eq!(cursor_position(&l, &view), Some(Position::new(28, 14)));
+        view.cursor.col = 156; // one past the last band
+        assert_eq!(cursor_position(&l, &view), None);
     }
 
     #[test]

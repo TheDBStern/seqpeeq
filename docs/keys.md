@@ -13,7 +13,7 @@ Select    drag   right-click extends   v V C   Esc clear
 Edit      d delete/gap   f fill   e extract   r rename
           many: msa rename --regex RE --replace TEXT
           i insert (shifts)   R type over   Esc stop
-Zoom      - out   + in   z view whole alignment
+Zoom      - out   + in   z view whole alignment   W wrap
           u U undo redo   w save the whole alignment
           c cycle colors  [ ] adjust name width  s sort
           msa delete-rows  delete-cols  fill  overwrite

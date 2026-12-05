@@ -1,0 +1,21 @@
+---
+source: crates/seqpeeq/src/ui.rs
+assertion_line: 1270
+expression: "render(&app, 50, 16).backend()"
+---
+" grid.fa                                          "
+"                           1        10        20  "
+"1 Homo_sapiens_A1          ACGTTGCA--ACGTAGCTAGCAT"
+"2 Pan_troglodytes_A1       ACGTTGCA--ACGTAGCTAGCAT"
+"3 Gorilla_gorilla_gorilla… ACGTTGGA--ACGTAGCTAGCAT"
+"4 Pongo_abelii_A1          ACGATGCA--ACGTAGCTAGCAT"
+"5 Macaca_mulatta_A1        ACGTTGCACAACGTAGCTAGCAT"
+"                                                  "
+"                                 30        40     "
+"1 Homo_sapiens_A1          CGNTCGATCGTAGCTAGCTAGCA"
+"2 Pan_troglodytes_A1       CGATCGATCGTAGCTAGCTAGCA"
+"3 Gorilla_gorilla_gorilla… CGATCGATCGTAGCTAGCTAGCA"
+"4 Pongo_abelii_A1          CGATCGATCGTAGCTTGCTAGCA"
+"5 Macaca_mulatta_A1        CGATCGATCGTAGCTAGCTAGCA"
+"row 1/5 · col 1/60 · A                            "
+"wrap: 2 bands                                     "
