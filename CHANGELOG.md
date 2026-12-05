@@ -6,6 +6,8 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-05
+
 ### Added
 
 - `W` in an alignment wraps the grid into up to four stacked bands that carry on the columns of the band above, to see more
@@ -209,7 +211,8 @@ logged and replayable, and input files never modified.
 - Builds with `cargo install` into a conda environment or anywhere with Rust.
 - Prebuilt programs on each GitHub release: a static Linux x86_64 program and an Apple-silicon macOS program.
 
-[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.3.0...v0.4.0
