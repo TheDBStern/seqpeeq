@@ -68,7 +68,9 @@ impl GridLayout {
 /// sequences need, so few sequences make short bands at the top.
 pub fn wrapped_layout(body: Rect, rows: usize, name_width: u16, wanted: u16) -> GridLayout {
     for n in (2..=wanted.min(MAX_BANDS)).rev() {
-        let height = (body.height + 1) / n - 1;
+        let Some(height) = ((body.height + 1) / n).checked_sub(1) else {
+            continue;
+        };
         if height < MIN_BAND_LINES + 1 {
             continue;
         }
@@ -173,8 +175,15 @@ pub fn hit(layout: &GridLayout, view: &MsaView, aln: Shape, x: u16, y: u16) -> H
 }
 
 /// The first column band `k` shows.
-fn band_left(layout: &GridLayout, view: &MsaView, k: u16) -> usize {
+pub fn band_left(layout: &GridLayout, view: &MsaView, k: u16) -> usize {
     view.left + k as usize * layout.cells.width as usize * view.scale.cols
+}
+
+/// The band nearest line `y`: a line between two bands goes with the one
+/// above, and lines above or below them all with the first or last.
+pub fn band_near(layout: &GridLayout, y: u16) -> u16 {
+    let below = y.saturating_sub(layout.ruler.y);
+    (below / layout.stride.max(1)).min(layout.bands.saturating_sub(1))
 }
 
 /// What is at (`x`, `y`) in one band whose first column is `left`.
@@ -485,6 +494,18 @@ mod tests {
         // 10 lines: 4 bands would leave 1 sequence line each; 2 bands leave 3.
         assert_eq!(wrapped_layout(Rect::new(0, 0, 80, 10), 50, 24, 4).bands, 2);
         assert_eq!(wrapped_layout(Rect::new(0, 0, 80, 6), 50, 24, 4).bands, 1);
+    }
+
+    #[test]
+    fn a_tiny_body_never_gets_bands_bigger_than_itself() {
+        for height in 0..4 {
+            for wanted in 2..=MAX_BANDS {
+                let body = Rect::new(0, 0, 40, height);
+                let l = wrapped_layout(body, 50, 24, wanted);
+                assert_eq!(l.bands, 1, "height {height}, {wanted} wanted");
+                assert!(l.cells.bottom() <= body.bottom());
+            }
+        }
     }
 
     #[test]
