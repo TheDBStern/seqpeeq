@@ -121,8 +121,22 @@ pub fn regions(app: &App, area: Rect) -> Regions {
 /// The layout of the alignment on the visible tab as it is shown, the grid
 /// or the overview, on a screen of the size the app was last told of.
 pub fn grid_of(app: &App) -> Option<GridLayout> {
-    let (_, view) = app.alignment()?;
-    layout_with(app, score_width(view))
+    let (alignment, view) = app.alignment()?;
+    if view.zoom > 0 {
+        return layout_with(app, score_width(view));
+    }
+    let area = Rect::new(0, 0, app.screen.width, app.screen.height);
+    Some(shown_layout(alignment, view, regions(app, area).body))
+}
+
+/// The layout the alignment is shown in within `body`: the overview's
+/// zoomed out, the grid wrapped into its bands otherwise.
+fn shown_layout(alignment: &seqpeeq_core::Alignment, view: &MsaView, body: Rect) -> GridLayout {
+    if view.zoom > 0 {
+        grid::grid_layout(body, alignment.rows(), view.name_width, score_width(view))
+    } else {
+        grid::wrapped_layout(body, alignment.rows(), view.name_width, view.wrap)
+    }
 }
 
 /// The cells the overview has, which the zoom levels are fitted to.
@@ -275,6 +289,7 @@ fn draw_tabs(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
     if let Some((alignment, view)) = app.alignment() {
+        let layout = shown_layout(alignment, view, area);
         if view.zoom > 0 {
             overview::draw_overview(
                 frame,
@@ -285,10 +300,9 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
                 area,
             );
         } else {
-            grid::draw_grid(frame, alignment, view, app.conservation(), area);
+            grid::draw_grid(frame, alignment, view, app.conservation(), &layout);
         }
         // The terminal's own cursor marks the cursor cell.
-        let layout = grid::grid_layout(area, alignment.rows(), view.name_width, score_width(view));
         if matches!(app.mode, Mode::Normal | Mode::Edit(_))
             && let Some(position) = grid::cursor_position(&layout, view)
         {
@@ -649,7 +663,7 @@ const HELP_ALIGNMENT: &[&str] = &[
     "Edit      d delete/gap   f fill   e extract   r rename",
     "          many: msa rename --regex RE --replace TEXT",
     "          i insert (shifts)   R type over   Esc stop",
-    "Zoom      - out   + in   z view whole alignment",
+    "Zoom      - out   + in   z view whole alignment   W wrap",
     "          u U undo redo   w save the whole alignment",
     "          c cycle colors  [ ] adjust name width  s sort",
     "          msa delete-rows  delete-cols  fill  overwrite",
@@ -1243,6 +1257,19 @@ pub(crate) mod tests {
     fn alignment_grid() {
         let app = with_file("tests/data/grid.fa");
         insta::assert_snapshot!(render(&app, 70, 9).backend());
+    }
+
+    #[test]
+    fn wrapped_alignment_in_two_bands() {
+        let mut app = with_file("tests/data/grid.fa");
+        app.resize(ratatui::layout::Size::new(50, 16));
+        app.handle_event(&ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Char('W'),
+                ratatui::crossterm::event::KeyModifiers::SHIFT,
+            ),
+        ));
+        insta::assert_snapshot!(render(&app, 50, 16).backend());
     }
 
     #[test]

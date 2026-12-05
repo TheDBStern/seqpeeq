@@ -1748,6 +1748,28 @@ impl App {
         }));
     }
 
+    /// `W`: wrap the grid into one more band, back to none after the most,
+    /// and say how many there are.
+    fn cycle_wrap(&mut self) {
+        let Some(view) = self.view_mut() else {
+            return;
+        };
+        view.cycle_wrap();
+        let (wanted, zoomed) = (view.wrap, view.zoom > 0);
+        // The status takes lines from the body, so the bands that fit are
+        // counted with the new one in place.
+        self.status = match wanted {
+            1 => "wrap off".to_string(),
+            _ if zoomed => format!("wrap: {wanted} bands (zoom in to see)"),
+            _ => format!("wrap: {wanted} bands"),
+        };
+        let fit = ui::grid_of(self).map_or(1, |layout| layout.bands);
+        if !zoomed && fit < wanted {
+            self.status = format!("wrap: {wanted} bands, {fit} fit");
+        }
+        self.reveal();
+    }
+
     /// A key that acts on the alignment on the visible tab.
     fn grid_key(&mut self, key: &KeyEvent) {
         let Some(aln) = self.shape() else {
@@ -1771,6 +1793,7 @@ impl App {
             KeyCode::Char('w') => return self.start_save(),
             KeyCode::Char('u') => return self.act(Command::Undo),
             KeyCode::Char('U') => return self.act(Command::Redo),
+            KeyCode::Char('W') => return self.cycle_wrap(),
             KeyCode::Char('s') => {
                 return self.act(Command::Msa(MsaCmd::Sort {
                     by: SortKey::Identity,
@@ -1868,7 +1891,8 @@ impl App {
         // Few terminals report sideways scrolling; many pass on the wheel
         // with Shift or Alt held instead. Some, Apple's Terminal among them,
         // pass on neither: there the wheel over the column numbers does.
-        let over_ruler = ui::grid_of(self).is_some_and(|layout| mouse.row == layout.ruler.y);
+        let over_ruler = ui::grid_of(self)
+            .is_some_and(|layout| (0..layout.bands).any(|k| mouse.row == layout.band(k).ruler.y));
         let sideways = over_ruler
             || mouse
                 .modifiers
@@ -3350,6 +3374,78 @@ mod tests {
         (0..40)
             .map(|i| format!(">s{i}\n{}\n", "ACGT".repeat(75)))
             .collect()
+    }
+
+    /// `W` as a terminal sends it: Shift held.
+    fn wrap_key() -> Event {
+        Event::Key(KeyEvent::new(KeyCode::Char('W'), KeyModifiers::SHIFT))
+    }
+
+    #[test]
+    fn w_cycles_the_bands_and_says_how_many_fit() {
+        let (mut app, _dir) = with_text(&big());
+        let width = app.screen_shape().cols;
+        app.handle_event(&wrap_key());
+        assert_eq!(active_layout(&app).bands, 2);
+        assert_eq!(app.screen_shape().cols, 2 * width);
+        assert_eq!(app.status, "wrap: 2 bands");
+        app.handle_event(&wrap_key());
+        assert_eq!(app.status, "wrap: 3 bands, 2 fit");
+        app.handle_event(&wrap_key());
+        app.handle_event(&wrap_key());
+        assert_eq!(active_layout(&app).bands, 1);
+        assert_eq!(app.status, "wrap off");
+        assert_eq!(app.screen_shape().cols, width);
+    }
+
+    #[test]
+    fn shift_right_pages_by_every_band() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let wrapped = app.screen_shape().cols;
+        app.handle_event(&Event::Key(KeyEvent::new(
+            KeyCode::Right,
+            KeyModifiers::SHIFT,
+        )));
+        assert_eq!(view(&app).left, wrapped);
+        assert_eq!(view(&app).cursor.col, wrapped);
+    }
+
+    #[test]
+    fn the_wheel_over_a_lower_band_ruler_scrolls_sideways() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let ruler = active_layout(&app).band(1).ruler;
+        app.handle_event(&mouse(
+            MouseEventKind::ScrollDown,
+            (ruler.x + 5, ruler.y),
+            NONE,
+        ));
+        assert_eq!((view(&app).left, view(&app).top), (10, 0));
+    }
+
+    #[test]
+    fn a_click_in_a_lower_band_puts_the_cursor_on_its_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let cells = l.band(1).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        let col = l.cells.width as usize + 2;
+        assert_eq!(view(&app).cursor, Cell { row: 1, col });
+    }
+
+    #[test]
+    fn zooming_out_and_in_keeps_the_wrap() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        app.handle_event(&key('-'));
+        assert_eq!(active_layout(&app).bands, 1);
+        app.handle_event(&wrap_key());
+        assert_eq!(app.status, "wrap: 3 bands (zoom in to see)");
+        app.handle_event(&key('+'));
+        assert_eq!(active_layout(&app).bands, 2);
     }
 
     #[test]

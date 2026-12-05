@@ -362,6 +362,9 @@ pub struct MsaView {
     /// Sequences per line and columns per cell at that level, set by the
     /// app. [`Scale::ONE`] in the grid.
     pub scale: Scale,
+    /// The bands the grid is wrapped into, wanted; fewer may fit. 1 is
+    /// not wrapped.
+    pub wrap: u16,
 }
 
 impl MsaView {
@@ -380,6 +383,7 @@ impl MsaView {
             found: None,
             zoom: 0,
             scale: Scale::ONE,
+            wrap: 1,
         }
     }
 
@@ -650,6 +654,11 @@ impl MsaView {
             self.picked = None;
         }
         self.snap();
+    }
+
+    /// One more band, back to one after the most.
+    pub fn cycle_wrap(&mut self) {
+        self.wrap = self.wrap % crate::ui::grid::MAX_BANDS + 1;
     }
 
     pub fn cycle_colouring(&mut self) {

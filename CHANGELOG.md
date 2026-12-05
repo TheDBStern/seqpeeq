@@ -6,6 +6,11 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `W` in an alignment wraps the grid into up to four stacked bands that carry on one another's columns, to see more
+  of a long alignment at once (#26).
+
 ### Changed
 
 - Each pair of tips in a tree now joins on a row of its own between them, so one goes up and one goes down instead of
