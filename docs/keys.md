@@ -25,12 +25,6 @@ Zoom      - out   + in   z view whole alignment   W wrap
 - **color each base** by its letter
 - **no color**
 
-`W` wraps the grid into stacked bands that carry on one another's columns, to see more of a long alignment at
-once. Each press adds a band, up to four, and the fifth turns wrapping off. Every band shows the same sequences:
-moving left and right scrolls the whole wrapped stretch, and moving up and down scrolls every band together. A
-terminal too short for the bands asked for gets fewer, each keeping at least three sequences. Zoomed out the
-alignment isn't wrapped; it is again when you zoom back in.
-
 `s` sorts the rows by identity to the consensus (`msa sort --by identity`). On an alignment
 linked to a tree, it reorders the clades and the rows match the tree.
 
