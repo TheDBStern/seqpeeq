@@ -1,6 +1,6 @@
 ---
 source: crates/seqpeeq/src/ui.rs
-assertion_line: 2246
+assertion_line: 2247
 expression: "render(&app, 80, 24).backend()"
 ---
 " ┌help: alignment─────────────────────────────────────────────────────────────┐ "
@@ -16,7 +16,7 @@ expression: "render(&app, 80, 24).backend()"
 " │ v            │ select a block          Tab          │ next file            │ "
 " │ V            │ select rows             L            │ log                  │ "
 " │ C            │ select columns          q            │ quit                 │ "
-" │ Space        │ pick a name, number     :CMD -h      │ a command's details  │ "
+" │ Space        │ pick a name, number     :CMD -h      │ command details      │ "
 " │ Esc          │ clear, stop typing      :rescue FILE │ if the log failed    │ "
 " │ d            │ delete / gap            coords wheel │ scroll left, right   │ "
 " │ f            │ fill                    Shift+drag   │ select terminal text │ "

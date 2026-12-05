@@ -759,7 +759,7 @@ const HELP_SHARED: &[HelpRow] = &[
     ("Tab", "next file"),
     ("L", "log"),
     ("q", "quit"),
-    (":CMD -h", "a command's details"),
+    (":CMD -h", "command details"),
     (":rescue FILE", "if the log failed"),
     ("coords wheel", "scroll left, right"),
     ("Shift+drag", "select terminal text"),
@@ -2338,7 +2338,7 @@ pub(crate) mod tests {
             HELP_BAM_COMMANDS,
             HELP_SHARED_COMMANDS,
         ] {
-            let line = format!("Commands: `{commands}`. `:CMD -h` gives a command's details.\n");
+            let line = format!("Commands: `{commands}`. `:CMD -h` gives command details.\n");
             let at = keys
                 .find(&line)
                 .unwrap_or_else(|| panic!("docs/keys.md lacks {line:?}"));

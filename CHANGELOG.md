@@ -8,14 +8,14 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ### Added
 
-- `W` in an alignment wraps the grid into up to four stacked bands that carry on one another's columns, to see more
+- `W` in an alignment wraps the grid into up to four stacked bands that carry on the columns of the band above, to see more
   of a long alignment at once (#26).
 
 ### Changed
 
 - The `?` help is a table of one key and its effect per row, in two columns when the window is wide enough.
 - Each pair of tips in a tree now joins on a row of its own between them, so one goes up and one goes down instead of
-  one carrying straight on from the parent's branch (#24). A tree takes a few more rows; fitting it to the screen
+  one carrying straight on from the parent branch (#24). A tree takes a few more rows; fitting it to the screen
   counts them.
 
 ## [0.5.1] - 2026-11-29

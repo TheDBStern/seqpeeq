@@ -796,7 +796,7 @@ impl Session {
                         };
                         let mut message = alignment.record_sort(&sorted).message;
                         self.pair_steps(tree_at, aln_at);
-                        message.push_str(&format!("; reordered {name}'s clades to match"));
+                        message.push_str(&format!("; reordered the clades in {name} to match"));
                         message
                     }
                     None => {
@@ -1011,7 +1011,7 @@ impl Session {
             &contigs(target).unwrap_or_default(),
         ) {
             return refuse(format!(
-                "{my_name}'s contigs differ from {their_name}'s; a stack needs the same contigs, by name and length"
+                "the contigs in {my_name} differ from those in {their_name}; a stack needs the same contigs, by name and length"
             ));
         }
         let members = self
@@ -1020,7 +1020,7 @@ impl Session {
         let names = self.names_of(&members);
         if members.len() >= STACK_LIMIT {
             return refuse(format!(
-                "{}'s stack already holds {STACK_LIMIT} BAMs",
+                "the stack with {} already holds {STACK_LIMIT} BAMs",
                 names[0]
             ));
         }
@@ -1103,7 +1103,7 @@ impl Session {
         }
         match full {
             Some(first) => format!(
-                "; {first}'s stack already holds {STACK_LIMIT} BAMs, so {new_name} opens on its own"
+                "; the stack with {first} already holds {STACK_LIMIT} BAMs, so {new_name} opens on its own"
             ),
             None => String::new(),
         }
@@ -1194,11 +1194,11 @@ impl Session {
                     (_, true) => ("all have every tip", ":tree link FILE"),
                     (2, false) => (
                         "both have a sequence for every tip",
-                        ":tree link FILE from a tree's tab",
+                        ":tree link FILE from a tree tab",
                     ),
                     (_, false) => (
                         "all have a sequence for every tip",
-                        ":tree link FILE from a tree's tab",
+                        ":tree link FILE from a tree tab",
                     ),
                 };
                 format!("; {} and {last} {both}: {what}", rest.join(", "))
@@ -1421,7 +1421,7 @@ impl Session {
         let tree_at = match self.trees_linked_to(self.datasets[aln_at].id).as_slice() {
             [] => {
                 return Err(Error::Invalid(
-                    "--tree needs this alignment linked to a tree: tree link FILE from the tree's tab"
+                    "--tree needs this alignment linked to a tree: tree link FILE from the tree tab"
                         .to_string(),
                 ));
             }
@@ -3682,7 +3682,7 @@ mod tests {
             ex(&mut s, "msa rename --name A --to Q --tree")
                 .unwrap_err()
                 .to_string(),
-            "--tree needs this alignment linked to a tree: tree link FILE from the tree's tab"
+            "--tree needs this alignment linked to a tree: tree link FILE from the tree tab"
         );
         ex_in(&mut s, &dir, "open {}/t.nwk").unwrap();
         ex_in(&mut s, &dir, "tree link {}/a.fa").unwrap();
@@ -4587,7 +4587,7 @@ mod tests {
             assert_eq!(
                 out.message,
                 "sorted 3 sequences by identity to the consensus: 100.0% to 75.0%; reordered \
-                 t.nwk's clades to match"
+                 the clades in t.nwk to match"
             );
         }
 

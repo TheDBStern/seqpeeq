@@ -254,7 +254,7 @@ fn index(
             }
             Some((line, Last::Ending)) => {
                 return Err(Problem::Bad(format!(
-                    "line {line} (in {name}) ends differently from {name}'s first line, in its \
+                    "line {line} (in {name}) ends differently from the first line of {name}, in its \
                      line end or trailing spaces. {REWRAP}"
                 )));
             }
@@ -282,8 +282,8 @@ fn index(
 /// A line inside a sequence with more or fewer bases than its first.
 fn wrong_length(line: u64, name: &str, bases: u64, first: u64) -> Problem {
     Problem::Bad(format!(
-        "line {line} (in {name}) has {bases} bases, but {name}'s first line has {first}; \
-         only a sequence's last line may be shorter. {REWRAP}"
+        "line {line} (in {name}) has {bases} bases, but the first line of {name} has {first}; \
+         only the last line of a sequence may be shorter. {REWRAP}"
     ))
 }
 
@@ -458,14 +458,14 @@ mod tests {
     fn a_short_line_inside_a_sequence_is_refused_with_its_line() {
         assert_eq!(
             open(">a\nACGT\n>b\nACGT\nAC\nACGT\n").unwrap_err(),
-            "not a readable FASTA: line 5 (in b) has 2 bases, but b's first line has 4; \
-             only a sequence's last line may be shorter. Rewrap the file, for example with \
+            "not a readable FASTA: line 5 (in b) has 2 bases, but the first line of b has 4; \
+             only the last line of a sequence may be shorter. Rewrap the file, for example with \
              seqkit seq -w 60"
         );
         assert_eq!(
             open(">a\nACGT\nACGTA\n").unwrap_err(),
-            "not a readable FASTA: line 3 (in a) has 5 bases, but a's first line has 4; \
-             only a sequence's last line may be shorter. Rewrap the file, for example with \
+            "not a readable FASTA: line 3 (in a) has 5 bases, but the first line of a has 4; \
+             only the last line of a sequence may be shorter. Rewrap the file, for example with \
              seqkit seq -w 60"
         );
     }
@@ -483,7 +483,7 @@ mod tests {
     fn mixed_line_ends_inside_a_sequence_are_refused() {
         assert_eq!(
             open(">a\nACGT\r\nACGT\nAC\n").unwrap_err(),
-            "not a readable FASTA: line 3 (in a) ends differently from a's first line, in its \
+            "not a readable FASTA: line 3 (in a) ends differently from the first line of a, in its \
              line end or trailing spaces. Rewrap the file, for example with seqkit seq -w 60"
         );
     }

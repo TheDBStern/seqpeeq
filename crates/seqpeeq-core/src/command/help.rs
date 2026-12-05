@@ -28,7 +28,7 @@ const ROWS: &str = "Rows are numbered from 1, e.g. --rows 3-7,12; or chosen with
                     repeatable) or --match REGEX (searched for in names).";
 const COLS: &str = "Columns are numbered from 1, e.g. --cols 100-250.";
 const ROW_COL: &str = "Rows and columns are numbered from 1.";
-const REGION: &str = "A region is contig:start-end, or a contig's name for all of it.";
+const REGION: &str = "A region is contig:start-end, or a contig name for all of it.";
 const CLADE: &str = "A clade is --tip NAME, or --mrca A --mrca B (the most recent common ancestor of \
                      two tips), or --node N (the Nth node in pre-order).";
 const REGEX: &str = "The pattern is a Rust regular expression \
@@ -145,7 +145,7 @@ pub const ENTRIES: &[Entry] = &[
         syntax: "msa sort --by identity",
         about: "Reorder the sequences by identity to the consensus. Gaps count as mismatches.",
         notes: &[
-            "When the alignment is linked to one tree, the tree's clades are reordered \
+            "When the alignment is linked to one tree, the tree clades are reordered \
                   instead and the rows follow the tree.",
         ],
     },
@@ -153,7 +153,7 @@ pub const ENTRIES: &[Entry] = &[
         path: "tree extract",
         syntax: "tree extract [clade] --out FILE [--seqs FILE] [--wrap N]",
         about: "Write a clade, or the whole tree with no clade given, to a new file. With --seqs, \
-                also write its tips' sequences from the linked alignment.",
+                also write the sequences of its tips from the linked alignment.",
         notes: &[CLADE, "--wrap sets residues per line in the --seqs file."],
     },
     Entry {
@@ -172,7 +172,7 @@ pub const ENTRIES: &[Entry] = &[
     Entry {
         path: "tree ladderize",
         syntax: "tree ladderize [--reverse]",
-        about: "Order every node's children by tip count, fewest first (--reverse: most first).",
+        about: "Order the children of every node by tip count, fewest first (--reverse: most first).",
         notes: &[],
     },
     Entry {
@@ -196,13 +196,13 @@ pub const ENTRIES: &[Entry] = &[
         path: "tree link",
         syntax: "tree link FILE",
         about: "Pair the tree with an open alignment, matching tip and sequence names. FILE may be \
-                the open alignment's path or just its file name.",
+                the open alignment path or just its file name.",
         notes: &["In the interface, Tab completes the file name."],
     },
     Entry {
         path: "tree unlink",
         syntax: "tree unlink",
-        about: "Drop the tree's link to an alignment.",
+        about: "Drop the link between the tree and an alignment.",
         notes: &[],
     },
     Entry {
@@ -222,11 +222,11 @@ pub const ENTRIES: &[Entry] = &[
         path: "bam export-reads",
         syntax: "bam export-reads [--region REGION] [--name NAME … | --names-file FILE] \
                  [--with-mates] [--clip] [--everywhere] --out FILE",
-        about: "Write reads to a new BAM, FASTA or FASTQ, chosen by --out's extension.",
+        about: "Write reads to a new BAM, FASTA or FASTQ, chosen by the --out extension.",
         notes: &[
             REGION,
             "--name may be given more than once; --names-file reads one name per line.",
-            "--with-mates adds each read's mate and the other parts of split reads.",
+            "--with-mates adds the mate of each read and the other parts of split reads.",
             "--clip keeps only the bases inside the region (FASTA or FASTQ).",
             "--everywhere searches the whole BAM for the names instead of reading a region.",
         ],
@@ -246,7 +246,7 @@ pub const ENTRIES: &[Entry] = &[
     Entry {
         path: "bam unstack",
         syntax: "bam unstack",
-        about: "Split the current BAM's stack back into tabs.",
+        about: "Split the current BAM stack back into tabs.",
         notes: &[],
     },
 ];
