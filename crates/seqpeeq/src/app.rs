@@ -407,6 +407,9 @@ pub struct App {
     /// Whether that button is the right one, picking sequences or columns:
     /// the run it picks is kept as picks when it comes up.
     picking: bool,
+    /// The band of a wrapped grid the drag started in. The drag stays in
+    /// it: past any of its edges, the screen moves on.
+    drag_band: u16,
 }
 
 impl App {
@@ -442,6 +445,7 @@ impl App {
             gathering: Vec::new(),
             history: History::default(),
             dragging: false,
+            drag_band: 0,
             picking: false,
         }
     }
@@ -2332,6 +2336,10 @@ impl App {
         let screen = grid::screen_shape(&layout);
         let was_dragging = self.dragging;
         let mut picking = self.picking;
+        if matches!(mouse.kind, MouseEventKind::Down(_)) {
+            self.drag_band = grid::band_near(&layout, mouse.row);
+        }
+        let k = self.drag_band.min(layout.bands.saturating_sub(1));
         let Some(view) = self.view_mut() else {
             return;
         };
@@ -2403,12 +2411,8 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left | MouseButton::Right) if was_dragging => {
                 let kind = view.select.map_or(SelKind::Block, |select| select.kind);
                 let (x, y) = (mouse.column, mouse.row);
-                // Wrapped, the pointer is in the band nearest it. Only the
-                // first band's top and left edges and the last band's bottom
-                // and right edges move the screen: the others' neighbours
-                // are already on it.
-                let k = grid::band_near(&layout, y);
-                let (first, last) = (k == 0, k + 1 == layout.bands);
+                // Wrapped, the drag stays in the band it started in, whose
+                // edges move the screen as the unwrapped grid's do.
                 let cells = layout.band(k).cells;
                 if cells.is_empty() {
                     return;
@@ -2418,14 +2422,14 @@ impl App {
                 // last column stands in for "further right".
                 let down = match () {
                     _ if kind == SelKind::Cols => 0,
-                    _ if y < cells.top() && first => -1,
-                    _ if y >= cells.bottom() && last => 1,
+                    _ if y < cells.top() => -1,
+                    _ if y >= cells.bottom() => 1,
                     _ => 0,
                 };
                 let right = match () {
                     _ if kind == SelKind::Rows => 0,
-                    _ if x < cells.left() && first => -1,
-                    _ if x + 1 >= cells.right() && last => 1,
+                    _ if x < cells.left() => -1,
+                    _ if x + 1 >= cells.right() => 1,
                     _ => 0,
                 };
                 view.scroll(down, right, aln, screen);
@@ -3471,7 +3475,30 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_to_the_edge_of_an_upper_band_does_not_scroll() {
+    fn a_drag_past_the_bottom_of_its_band_scrolls_rows() {
+        // The pointer going on into the band below still means "further
+        // down" for a drag that started in the band above.
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let l = active_layout(&app);
+        let (cells, below) = (l.cells, l.band(1).cells);
+        let press = MouseEventKind::Down(MouseButton::Left);
+        let drag = MouseEventKind::Drag(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        app.handle_event(&mouse(drag, (cells.x + 4, below.y + 1), NONE));
+        assert_eq!((view(&app).top, view(&app).left), (1, 0));
+        let last_line = cells.height as usize - 1;
+        assert_eq!(
+            view(&app).cursor,
+            Cell {
+                row: 1 + last_line,
+                col: 4
+            }
+        );
+    }
+
+    #[test]
+    fn a_drag_to_the_edge_of_its_band_scrolls_columns() {
         let (mut app, _dir) = with_text(&big());
         app.handle_event(&wrap_key());
         let cells = active_layout(&app).cells;
@@ -3479,12 +3506,14 @@ mod tests {
         let drag = MouseEventKind::Drag(MouseButton::Left);
         app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
         app.handle_event(&mouse(drag, (cells.right() - 1, cells.y + 1), NONE));
-        assert_eq!((view(&app).top, view(&app).left), (0, 0));
-        assert_eq!(view(&app).cursor.col, cells.width as usize - 1);
-        // Past the last band's edge the screen still moves on.
-        let last = active_layout(&app).band(1).cells;
-        app.handle_event(&mouse(drag, (last.right() - 1, last.y + 1), NONE));
-        assert_eq!(view(&app).left, 1);
+        assert_eq!((view(&app).top, view(&app).left), (0, 1));
+        assert_eq!(view(&app).cursor.col, cells.width as usize);
+        // A drag in the lower band scrolls back at its left edge.
+        let lower = active_layout(&app).band(1).cells;
+        app.handle_event(&mouse(MouseEventKind::Up(MouseButton::Left), (0, 0), NONE));
+        app.handle_event(&mouse(press, (lower.x + 3, lower.y + 1), NONE));
+        app.handle_event(&mouse(drag, (lower.x.saturating_sub(1), lower.y + 1), NONE));
+        assert_eq!(view(&app).left, 0);
     }
 
     #[test]
