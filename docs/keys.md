@@ -14,7 +14,7 @@
 | `/` | search names |
 | `n N` | next, previous match |
 | `drag` | select |
-| `right-click` | extend, pick on names |
+| `right-click` | extend; pick name, col |
 | `v` | select a block |
 | `V` | select rows |
 | `C` | select columns |
@@ -35,7 +35,8 @@
 | `[ ]` | name width |
 | `s` | sort |
 
-Commands: `msa delete-rows delete-cols fill overwrite insert remove extract rename (--regex) sort`. `:CMD -h` gives a command's details.
+Commands: `msa delete-rows delete-cols fill overwrite insert remove extract rename (bulk: --regex) sort`. `:CMD -h` gives a command's details.
+
 `c` cycles through three color modes:
 
 - **shade the majority base** (the default)
@@ -70,8 +71,9 @@ linked to a tree, it reorders the clades and the rows match the tree.
 | `u U` | undo, redo |
 | `a` | select tips in the MSA |
 | `p` | link to an open MSA |
+| `:tree link` | Tab completes MSA name |
 
-Commands: `tree extract prune reroot ladderize rename (--regex) link unlink`. `:CMD -h` gives a command's details.
+Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlink`. `:CMD -h` gives a command's details.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
@@ -190,7 +192,6 @@ along; a click anywhere else, a move up or down the reads, or Esc ends it.
 | `q` | quit |
 | `:CMD -h` | a command's details |
 | `:rescue FILE` | if the log failed |
-| `Tab in :` | complete a file name |
 | `coords wheel` | scroll left, right |
 | `Shift+drag` | select terminal text |
 | `Option+drag` | the same, on macOS |

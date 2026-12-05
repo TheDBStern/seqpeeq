@@ -1,17 +1,17 @@
 ---
 source: crates/seqpeeq/src/ui.rs
-assertion_line: 1195
+assertion_line: 1197
 expression: "render(&app, 60, 12).backend()"
 ---
-" aln.fa   ┌help: alignment───────────────────────┐          "
-"          │ arrows hjkl  │ move                  │          "
-"1 seq1    │ Shift+arrows │ jump                  │          "
-"2 seq2    │ PgUp PgDn    │ page up, down         │          "
-"          │ Home End     │ first, last column    │          "
-"          │ g            │ go to                 │          "
-"          │ /            │ search names          │          "
-"          │ n N          │ next, previous match  │          "
-"          │ drag         │ select                │          "
-"          │ right-click  │ extend, pick on names │          "
-"row 1/2 · │ v            │ select a block        │          "
-"opened tes└─────────────────────────────10/42 j k┘umns)     "
+" aln.fa  ┌help: alignment────────────────────────┐          "
+"         │ arrows hjkl  │ move                   │          "
+"1 seq1   │ Shift+arrows │ jump                   │          "
+"2 seq2   │ PgUp PgDn    │ page up, down          │          "
+"         │ Home End     │ first, last column     │          "
+"         │ g            │ go to                  │          "
+"         │ /            │ search names           │          "
+"         │ n N          │ next, previous match   │          "
+"         │ drag         │ select                 │          "
+"         │ right-click  │ extend; pick name, col │          "
+"row 1/2 ·│ v            │ select a block         │          "
+"opened te└──────────────────────────────10/41 j k┘umns)     "

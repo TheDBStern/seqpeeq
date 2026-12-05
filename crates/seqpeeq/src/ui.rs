@@ -666,7 +666,7 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
     ("/", "search names"),
     ("n N", "next, previous match"),
     ("drag", "select"),
-    ("right-click", "extend, pick on names"),
+    ("right-click", "extend; pick name, col"),
     ("v", "select a block"),
     ("V", "select rows"),
     ("C", "select columns"),
@@ -689,7 +689,7 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
 ];
 
 const HELP_ALIGNMENT_COMMANDS: &str =
-    "msa delete-rows delete-cols fill overwrite insert remove extract rename (--regex) sort";
+    "msa delete-rows delete-cols fill overwrite insert remove extract rename (bulk: --regex) sort";
 
 /// The keys of a tree tab.
 const HELP_TREE: &[HelpRow] = &[
@@ -714,9 +714,11 @@ const HELP_TREE: &[HelpRow] = &[
     ("u U", "undo, redo"),
     ("a", "select tips in the MSA"),
     ("p", "link to an open MSA"),
+    (":tree link", "Tab completes MSA name"),
 ];
 
-const HELP_TREE_COMMANDS: &str = "tree extract prune reroot ladderize rename (--regex) link unlink";
+const HELP_TREE_COMMANDS: &str =
+    "tree extract prune reroot ladderize rename (bulk: --regex) link unlink";
 
 /// The keys of a BAM tab.
 const HELP_BAM: &[HelpRow] = &[
@@ -759,7 +761,6 @@ const HELP_SHARED: &[HelpRow] = &[
     ("q", "quit"),
     (":CMD -h", "a command's details"),
     (":rescue FILE", "if the log failed"),
-    ("Tab in :", "complete a file name"),
     ("coords wheel", "scroll left, right"),
     ("Shift+drag", "select terminal text"),
     ("Option+drag", "the same, on macOS"),
@@ -883,8 +884,9 @@ fn draw_help(frame: &mut Frame, app: &App, scroll: &crate::app::Scroll, area: Re
     scroll.shown.set(shown);
     let top = scroll.at.min(max);
     let total = lines.len();
+    // Measured over every line, so the box keeps still as it scrolls.
+    let width = ((widest(&lines).max(page.title.width() + 2)) + 4).min(area.width as usize) as u16;
     let lines = &lines[top..top + shown];
-    let width = ((widest(lines).max(page.title.width() + 2)) + 4).min(area.width as usize) as u16;
     let height = shown as u16 + 2;
     let popup = Rect {
         x: area.x + (area.width - width) / 2,
@@ -2284,6 +2286,66 @@ pub(crate) mod tests {
                 !inside.trim().is_empty(),
                 "blank last row at {width}x{height}\n{}",
                 screen.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn tab_completion_is_described_where_it_works() {
+        // Tab completes only an alignment's name after `:tree link`.
+        assert!(HELP_TREE.contains(&(":tree link", "Tab completes MSA name")));
+        for (key, _) in HELP_SHARED.iter().chain(HELP_ALIGNMENT).chain(HELP_BAM) {
+            assert!(!key.contains("Tab in"), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn right_click_names_columns_too() {
+        assert!(HELP_ALIGNMENT.contains(&("right-click", "extend; pick name, col")));
+    }
+
+    #[test]
+    fn bulk_rename_reads_as_an_option_not_a_command() {
+        for commands in [HELP_ALIGNMENT_COMMANDS, HELP_TREE_COMMANDS] {
+            assert!(commands.contains("rename (bulk: --regex)"), "{commands}");
+        }
+    }
+
+    #[test]
+    fn scrolling_the_help_keeps_the_box_still() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let mut edges = std::collections::BTreeSet::new();
+        for at in 0..40 {
+            bam.mode = Mode::Help(crate::app::Scroll {
+                at,
+                ..Default::default()
+            });
+            let screen = rows(&render(&bam, 60, 12));
+            let top = screen.iter().find(|row| row.contains('┌')).unwrap();
+            let left = top.chars().position(|c| c == '┌').unwrap();
+            let right = top.chars().position(|c| c == '┐').unwrap();
+            edges.insert((left, right));
+        }
+        assert_eq!(edges.len(), 1, "the box moved: {edges:?}");
+    }
+
+    #[test]
+    fn keys_doc_names_each_page_s_commands_in_a_paragraph_of_their_own() {
+        let keys = doc("keys.md");
+        for commands in [
+            HELP_ALIGNMENT_COMMANDS,
+            HELP_TREE_COMMANDS,
+            HELP_BAM_COMMANDS,
+            HELP_SHARED_COMMANDS,
+        ] {
+            let line = format!("Commands: `{commands}`. `:CMD -h` gives a command's details.\n");
+            let at = keys
+                .find(&line)
+                .unwrap_or_else(|| panic!("docs/keys.md lacks {line:?}"));
+            let after = &keys[at + line.len()..];
+            assert!(
+                after.is_empty() || after.starts_with('\n'),
+                "no blank line after {line:?}"
             );
         }
     }
