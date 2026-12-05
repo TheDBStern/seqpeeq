@@ -186,8 +186,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if !regions.info.is_empty() {
         draw_info(frame, app, regions.info);
     }
-    if matches!(app.mode, Mode::Help) {
-        draw_help(frame, app, area);
+    if let Mode::Help(scroll) = &app.mode {
+        draw_help(frame, app, scroll, area);
     }
     if let Mode::CommandHelp(help) = &app.mode {
         draw_command_help(frame, help, area);
@@ -855,7 +855,7 @@ fn log_line(path: &std::path::Path, room: usize) -> String {
     format!("log: …{}", &path[start..])
 }
 
-fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_help(frame: &mut Frame, app: &App, scroll: &crate::app::Scroll, area: Rect) {
     if area.width < 5 || area.height < 3 {
         return;
     }
@@ -878,7 +878,12 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         lay_out(1)
     };
     let shown = lines.len().min(area.height as usize - 2);
-    let lines = &lines[..shown];
+    let max = lines.len() - shown;
+    scroll.max.set(max);
+    scroll.shown.set(shown);
+    let top = scroll.at.min(max);
+    let total = lines.len();
+    let lines = &lines[top..top + shown];
     let width = ((widest(lines).max(page.title.width() + 2)) + 4).min(area.width as usize) as u16;
     let height = shown as u16 + 2;
     let popup = Rect {
@@ -887,9 +892,13 @@ fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
         width,
         height,
     };
-    let block = Block::bordered()
+    let mut block = Block::bordered()
         .title(page.title)
         .padding(Padding::horizontal(1));
+    if max > 0 {
+        block =
+            block.title_bottom(Line::from(format!("{}/{total} j k", top + shown)).right_aligned());
+    }
     let text: Vec<Line> = lines.iter().map(|l| Line::from(l.as_str())).collect();
     frame.render_widget(Clear, popup);
     frame.render_widget(Paragraph::new(text).block(block), popup);
@@ -950,9 +959,9 @@ fn draw_command_help(frame: &mut Frame, help: &crate::app::CommandHelp, area: Re
         .collect();
     let shown = (area.height as usize - 2).min(lines.len());
     let max_scroll = lines.len() - shown;
-    help.max_scroll.set(max_scroll);
-    help.shown.set(shown);
-    let top = help.scroll.min(max_scroll);
+    help.scroll.max.set(max_scroll);
+    help.scroll.shown.set(shown);
+    let top = help.scroll.at.min(max_scroll);
     let title_width = help.page.title.width() + 2;
     let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0);
     let width = (widest.max(title_width) + 4).min(area.width as usize) as u16;
@@ -1183,7 +1192,7 @@ pub(crate) mod tests {
     #[test]
     fn help_overlay() {
         let mut app = with_dataset();
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         insta::assert_snapshot!(render(&app, 60, 12).backend());
     }
 
@@ -1339,7 +1348,10 @@ pub(crate) mod tests {
     fn tiny_terminals_do_not_panic() {
         let mut app = with_dataset();
         app.show_log = true;
-        for mode in [Mode::Help, command_line("open a very long command line")] {
+        for mode in [
+            Mode::Help(Default::default()),
+            command_line("open a very long command line"),
+        ] {
             app.mode = mode;
             for (width, height) in [(1, 1), (20, 3), (5, 40), (2, 2), (60, 7)] {
                 render(&app, width, height);
@@ -1927,7 +1939,7 @@ pub(crate) mod tests {
             .join("a-very-long-directory-name".repeat(6))
             .join("session-END.log");
         let mut app = App::new(Session::new(Some(SessionLog::new(log))));
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         let screen = rows(&render(&app, 60, 24)).join("\n");
         assert!(screen.contains("log: …"), "{screen}");
         assert!(screen.contains("session-END.log"), "{screen}");
@@ -2000,7 +2012,7 @@ pub(crate) mod tests {
     }
 
     fn help_screen(app: &mut App, width: u16, height: u16) -> String {
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         rows(&render(app, width, height)).join("\n")
     }
 
@@ -2129,7 +2141,7 @@ pub(crate) mod tests {
     #[test]
     fn help_names_every_binding() {
         let mut app = with_file("tests/data/grid.fa");
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         let screen = squeezed(&rows(&render(&app, 80, 24)).join("\n"));
         for needle in [
             "w │ save the alignment",
@@ -2229,8 +2241,51 @@ pub(crate) mod tests {
     fn help_two_columns() {
         let app = with_file("tests/data/grid.fa");
         let mut app = app;
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         insta::assert_snapshot!(render(&app, 80, 24).backend());
+    }
+
+    #[test]
+    fn a_short_terminal_scrolls_the_help() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let screen = help_screen(&mut bam, 60, 12);
+        let bottom = screen.lines().find(|row| row.contains('└')).unwrap();
+        assert!(bottom.contains("10/"), "{screen}");
+        assert!(!screen.contains("in tmux"), "{screen}");
+        let Mode::Help(scroll) = &mut bam.mode else {
+            unreachable!()
+        };
+        scroll.at = scroll.max.get();
+        assert!(scroll.at > 0);
+        let end = rows(&render(&bam, 60, 12)).join("\n");
+        assert!(end.contains("redo"), "{end}");
+        assert!(!end.contains("arrows hjkl"), "{end}");
+    }
+
+    #[test]
+    fn a_shrunk_window_clamps_the_help_scroll() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        bam.mode = Mode::Help(crate::app::Scroll {
+            at: 999,
+            ..Default::default()
+        });
+        for (width, height) in [(60, 12), (30, 8)] {
+            let screen = rows(&render(&bam, width, height));
+            let bottom = screen.iter().position(|row| row.contains('└')).unwrap();
+            let border: Vec<char> = screen[bottom].chars().collect();
+            let left = border.iter().position(|&c| c == '└').unwrap();
+            let right = border.iter().position(|&c| c == '┘').unwrap();
+            let inside: String = screen[bottom - 1]
+                .chars()
+                .skip(left + 1)
+                .take(right - left - 1)
+                .collect();
+            assert!(
+                !inside.trim().is_empty(),
+                "blank last row at {width}x{height}\n{}",
+                screen.join("\n")
+            );
+        }
     }
 
     #[test]

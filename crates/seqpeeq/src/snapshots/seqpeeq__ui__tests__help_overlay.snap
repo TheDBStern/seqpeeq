@@ -1,6 +1,6 @@
 ---
 source: crates/seqpeeq/src/ui.rs
-assertion_line: 1187
+assertion_line: 1195
 expression: "render(&app, 60, 12).backend()"
 ---
 " aln.fa   ┌help: alignment───────────────────────┐          "
@@ -14,4 +14,4 @@ expression: "render(&app, 60, 12).backend()"
 "          │ drag         │ select                │          "
 "          │ right-click  │ extend, pick on names │          "
 "row 1/2 · │ v            │ select a block        │          "
-"opened tes└──────────────────────────────────────┘umns)     "
+"opened tes└─────────────────────────────10/42 j k┘umns)     "
