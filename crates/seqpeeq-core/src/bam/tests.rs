@@ -113,7 +113,7 @@ fn an_index_goes_to_the_cache_when_the_folder_is_read_only() {
     );
     assert!(
         out.message.ends_with(&format!(
-            "; reads.bam's folder is read-only, so the index went to {}",
+            "; the folder holding reads.bam is read-only, so the index went to {}",
             cached[0].display()
         )),
         "{}",
@@ -1786,8 +1786,9 @@ fn a_fourth_matching_bam_opens_on_its_own() {
         messages[1]
     );
     assert!(
-        messages[2]
-            .ends_with("; reads.bam's stack already holds 3 BAMs, so d.bam opens on its own"),
+        messages[2].ends_with(
+            "; the stack with reads.bam already holds 3 BAMs, so d.bam opens on its own"
+        ),
         "{}",
         messages[2]
     );
@@ -1862,7 +1863,7 @@ fn stack_and_unstack_say_why_they_cannot() {
     assert_eq!(err(&mut s, "bam unstack"), "d.bam is not stacked");
     assert_eq!(
         err(&mut s, "bam stack reads.bam"),
-        "reads.bam's stack already holds 3 BAMs"
+        "the stack with reads.bam already holds 3 BAMs"
     );
     assert_eq!(
         err(&mut s, "bam stack d.bam"),
@@ -1883,7 +1884,7 @@ fn stack_and_unstack_say_why_they_cannot() {
     assert_eq!(err(&mut s, "bam stack t.nwk"), "t.nwk is not an open BAM");
     assert_eq!(
         err(&mut s, "bam stack d.bam"),
-        "e.bam's contigs differ from d.bam's; a stack needs the same contigs, by name and length"
+        "the contigs in e.bam differ from those in d.bam; a stack needs the same contigs, by name and length"
     );
 }
 

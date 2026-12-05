@@ -1,17 +1,17 @@
 ---
 source: crates/seqpeeq/src/ui.rs
-assertion_line: 1063
+assertion_line: 1197
 expression: "render(&app, 60, 12).backend()"
 ---
-"┌help: alignment───────────────────────────────────────────┐"
-"│ Move      arrows hjkl   Shift+arrows jumps               │"
-"│           PgUp PgDn   Home End   g go to                 │"
-"│           / search names   n N next, previous            │"
-"│ Select    drag   right-click extends   v V C   Esc clear │"
-"│           Space, right-click a name or number  pick      │"
-"│ Edit      d delete/gap   f fill   e extract   r rename   │"
-"│           many: msa rename --regex RE --replace TEXT     │"
-"│           i insert (shifts)   R type over   Esc stop     │"
-"│ Zoom      - out   + in   z view whole alignment   W wrap │"
-"│           u U undo redo   w save the whole alignment     │"
-"└──────────────────────────────────────────────────────────┘"
+" aln.fa  ┌help: alignment────────────────────────┐          "
+"         │ arrows hjkl  │ move                   │          "
+"1 seq1   │ Shift+arrows │ jump                   │          "
+"2 seq2   │ PgUp PgDn    │ page up, down          │          "
+"         │ Home End     │ first, last column     │          "
+"         │ g            │ go to                  │          "
+"         │ /            │ search names           │          "
+"         │ n N          │ next, previous match   │          "
+"         │ drag         │ select                 │          "
+"         │ right-click  │ extend; pick name, col │          "
+"row 1/2 ·│ v            │ select a block         │          "
+"opened te└──────────────────────────────10/41 j k┘umns)     "

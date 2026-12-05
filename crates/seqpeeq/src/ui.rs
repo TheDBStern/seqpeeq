@@ -186,8 +186,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if !regions.info.is_empty() {
         draw_info(frame, app, regions.info);
     }
-    if matches!(app.mode, Mode::Help) {
-        draw_help(frame, app, area);
+    if let Mode::Help(scroll) = &app.mode {
+        draw_help(frame, app, scroll, area);
     }
     if let Mode::CommandHelp(help) = &app.mode {
         draw_command_help(frame, help, area);
@@ -651,124 +651,259 @@ fn draw_bottom(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).style(style), area);
 }
 
-/// What the help screen says, above the line about the log. No line is
-/// wider than 56 columns, so the box fits a 60-column terminal.
+/// One row of the help table: a key and what it does. Keys are at most
+/// 12 columns and effects at most 22, so two columns of rows fit an
+/// 80-column terminal.
+type HelpRow = (&'static str, &'static str);
+
 /// The keys of an alignment tab.
-const HELP_ALIGNMENT: &[&str] = &[
-    "Move      arrows hjkl   Shift+arrows jumps",
-    "          PgUp PgDn   Home End   g go to",
-    "          / search names   n N next, previous",
-    "Select    drag   right-click extends   v V C   Esc clear",
-    "          Space, right-click a name or number  pick",
-    "Edit      d delete/gap   f fill   e extract   r rename",
-    "          many: msa rename --regex RE --replace TEXT",
-    "          i insert (shifts)   R type over   Esc stop",
-    "Zoom      - out   + in   z view whole alignment   W wrap",
-    "          u U undo redo   w save the whole alignment",
-    "          c cycle colors  [ ] adjust name width  s sort",
-    "          msa delete-rows  delete-cols  fill  overwrite",
-    "          msa insert  remove  extract  rename  sort",
+const HELP_ALIGNMENT: &[HelpRow] = &[
+    ("arrows hjkl", "move"),
+    ("Shift+arrows", "jump"),
+    ("PgUp PgDn", "page up, down"),
+    ("Home End", "first, last column"),
+    ("g", "go to"),
+    ("/", "search names"),
+    ("n N", "next, previous match"),
+    ("drag", "select"),
+    ("right-click", "extend; pick name, col"),
+    ("v", "select a block"),
+    ("V", "select rows"),
+    ("C", "select columns"),
+    ("Space", "pick a name, number"),
+    ("Esc", "clear, stop typing"),
+    ("d", "delete / gap"),
+    ("f", "fill"),
+    ("e", "extract"),
+    ("r", "rename"),
+    ("i", "insert (shifts)"),
+    ("R", "type over"),
+    ("- +", "zoom out, in"),
+    ("z", "view whole alignment"),
+    ("W", "wrap"),
+    ("u U", "undo, redo"),
+    ("w", "save the alignment"),
+    ("c", "cycle colors"),
+    ("[ ]", "name width"),
+    ("s", "sort"),
 ];
+
+const HELP_ALIGNMENT_COMMANDS: &str =
+    "msa delete-rows delete-cols fill overwrite insert remove extract rename (bulk: --regex) sort";
 
 /// The keys of a tree tab.
-const HELP_TREE: &[&str] = &[
-    "Tree      jk rows  h parent  l back  Enter open/close",
-    "          + - z zoom  b lengths  / n N find  v select",
-    "          Space, right-click  pick several clades",
-    "          d prune  r rename  o re-root on branch",
-    "          O re-root at the midpoint",
-    "          many: tree rename --regex RE --replace TEXT",
-    "          w save the whole tree   e extract the clade",
-    "          s ladderize  u U undo redo",
-    "          a select the tips' sequences in the MSA",
-    "          p link to an open MSA",
-    "          tree extract  prune  reroot  ladderize  rename",
-    "          tree link  unlink",
+const HELP_TREE: &[HelpRow] = &[
+    ("j k", "rows"),
+    ("h", "parent"),
+    ("l", "back"),
+    ("Enter", "open, close"),
+    ("+ - z", "zoom"),
+    ("b", "branch lengths"),
+    ("/", "find"),
+    ("n N", "next, previous"),
+    ("v", "select"),
+    ("Space", "pick clades"),
+    ("right-click", "pick clades"),
+    ("d", "prune"),
+    ("r", "rename"),
+    ("o", "re-root on branch"),
+    ("O", "re-root at midpoint"),
+    ("w", "save the tree"),
+    ("e", "extract the clade"),
+    ("s", "ladderize"),
+    ("u U", "undo, redo"),
+    ("a", "select tips in the MSA"),
+    ("p", "link to an open MSA"),
+    (":tree link", "Tab completes MSA name"),
 ];
+
+const HELP_TREE_COMMANDS: &str =
+    "tree extract prune reroot ladderize rename (bulk: --regex) link unlink";
 
 /// The keys of a BAM tab.
-const HELP_BAM: &[&str] = &[
-    "Move      arrows hjkl   Shift+arrows a screen",
-    "          PgUp PgDn   Home End   g go to, Tab a contig",
-    "BAM       ] [ covered   } { no coverage   c list contigs",
-    "          m mate   s other split part   ' back",
-    "          - + z zoom  F toggle filtered  S toggle clips",
-    "          click, drag, Space select   Esc clear",
-    "          Tab next BAM in a stack   :bam stack  unstack",
-    "          drag the coordinates, v v  select a region",
-    "          click the coverage  allele counts there",
-    "          e export reads   E export reference",
-    "          a visualize, A list all alignments for a read",
-    "          in those: S search the BAM   g go   / filter",
-    "          bam ref export-region export-reads export-ref",
+const HELP_BAM: &[HelpRow] = &[
+    ("arrows hjkl", "move"),
+    ("Shift+arrows", "move a screen"),
+    ("PgUp PgDn", "page up, down"),
+    ("Home End", "start, end"),
+    ("g", "go to (Tab: contig)"),
+    ("] [", "next, prev covered"),
+    ("} {", "next, prev uncovered"),
+    ("c", "list contigs"),
+    ("m", "mate"),
+    ("s", "other split part"),
+    ("'", "back"),
+    ("- + z", "zoom"),
+    ("F", "toggle filtered"),
+    ("S", "toggle clips"),
+    ("click drag", "select reads"),
+    ("Space", "select"),
+    ("Esc", "clear"),
+    ("Tab", "next BAM in a stack"),
+    ("v v", "select a region"),
+    ("coords drag", "select a region"),
+    ("coverage", "click: allele counts"),
+    ("e", "export reads"),
+    ("E", "export reference"),
+    ("a", "visualize a read"),
+    ("A", "list its alignments"),
+    ("S in lists", "search the BAM"),
+    ("g in lists", "go"),
+    ("/ in lists", "filter"),
 ];
+
+const HELP_BAM_COMMANDS: &str = "bam stack unstack ref export-region export-reads export-ref";
 
 /// The keys every tab has, after its own.
-const HELP_SHARED: &[&str] = &[
-    "View      Tab next file   L log   ? help   q quit",
-    "Commands  :open close use undo redo   :CMD -h details",
-    "          :rescue FILE if the log has failed",
-    "          Tab completes a file name after :tree link",
-    "Mouse     wheel over the coordinates scrolls left-right",
-    "          hold Shift (Option on macOS) to select text",
-    "          with the terminal itself",
-    "          in tmux: set -g mouse on",
+const HELP_SHARED: &[HelpRow] = &[
+    ("Tab", "next file"),
+    ("L", "log"),
+    ("q", "quit"),
+    (":CMD -h", "command details"),
+    (":rescue FILE", "if the log failed"),
+    ("coords wheel", "scroll left, right"),
+    ("Shift+drag", "select terminal text"),
+    ("Option+drag", "the same, on macOS"),
+    ("in tmux", "set -g mouse on"),
 ];
 
-/// The help for the tab in view: its title and lines, its file type's
-/// keys first, then the shared ones.
-pub fn help_page(app: &App) -> (&'static str, Vec<&'static str>) {
-    let dataset = app.session.datasets().get(app.active);
-    let (title, own): (&str, &[&str]) = match dataset {
-        Some(d) if d.msa().is_some() => ("help: alignment", HELP_ALIGNMENT),
-        Some(d) if d.tree().is_some() => ("help: tree", HELP_TREE),
-        Some(d) if d.bam().is_some() => ("help: BAM", HELP_BAM),
-        _ => ("help", &[]),
-    };
-    (title, own.iter().chain(HELP_SHARED).copied().collect())
+const HELP_SHARED_COMMANDS: &str = "open close use undo redo";
+
+/// What the help screen shows for a tab.
+pub struct KeysPage {
+    pub title: &'static str,
+    /// Its file type's keys first, then the shared ones.
+    pub rows: Vec<HelpRow>,
+    /// The line naming its commands, under the table.
+    pub commands: String,
 }
 
-fn draw_help(frame: &mut Frame, app: &App, area: Rect) {
-    // Content plus a border and one column of padding each side.
-    let room = area.width.saturating_sub(4) as usize;
-    let (title, page) = help_page(app);
-    let mut lines: Vec<Line> = page.into_iter().map(Line::from).collect();
-    if let Some(path) = app.session.log_path() {
-        // The end of a path says which file it is; show that if the whole
-        // does not fit.
-        let whole = format!("log: {}", path.display());
-        let line = if whole.width() <= room {
-            whole
-        } else {
-            let path = path.display().to_string();
-            let fits = room.saturating_sub("log: …".width());
-            let mut start = path.len();
-            let mut used = 0;
-            for (index, c) in path.char_indices().rev() {
-                used += c.width().unwrap_or(0);
-                if used > fits {
-                    break;
-                }
-                start = index;
-            }
-            format!("log: …{}", &path[start..])
-        };
-        lines.push(Line::from(line));
+/// The help for the tab in view.
+pub fn help_page(app: &App) -> KeysPage {
+    let dataset = app.session.datasets().get(app.active);
+    let (title, own, commands): (&str, &[HelpRow], &str) = match dataset {
+        Some(d) if d.msa().is_some() => {
+            ("help: alignment", HELP_ALIGNMENT, HELP_ALIGNMENT_COMMANDS)
+        }
+        Some(d) if d.tree().is_some() => ("help: tree", HELP_TREE, HELP_TREE_COMMANDS),
+        Some(d) if d.bam().is_some() => ("help: BAM", HELP_BAM, HELP_BAM_COMMANDS),
+        _ => ("help", &[], ""),
+    };
+    let commands = if commands.is_empty() {
+        format!("commands: {HELP_SHARED_COMMANDS}")
+    } else {
+        format!("commands: {commands} · {HELP_SHARED_COMMANDS}")
+    };
+    KeysPage {
+        title,
+        rows: own.iter().chain(HELP_SHARED).copied().collect(),
+        commands,
     }
-    let widest = lines.iter().map(Line::width).max().unwrap_or(0) as u16;
-    let width = (widest + 4).min(area.width);
-    let height = (lines.len() as u16 + 2).min(area.height);
+}
+
+/// `text` padded with spaces to `width` columns.
+fn pad(text: &str, width: usize) -> String {
+    format!("{text}{}", " ".repeat(width.saturating_sub(text.width())))
+}
+
+/// `rows` as a `key │ effect` table in `columns` side-by-side runs, each
+/// filled top to bottom, two spaces apart.
+fn table_lines(rows: &[HelpRow], columns: usize) -> Vec<String> {
+    let height = rows.len().div_ceil(columns.max(1));
+    if height == 0 {
+        return Vec::new();
+    }
+    let runs: Vec<&[HelpRow]> = rows.chunks(height).collect();
+    let mut lines = vec![String::new(); height];
+    for (index, run) in runs.iter().enumerate() {
+        let last = index + 1 == runs.len();
+        let keys = run.iter().map(|(k, _)| k.width()).max().unwrap_or(0);
+        let effects = run.iter().map(|(_, e)| e.width()).max().unwrap_or(0);
+        for (line, (key, effect)) in lines.iter_mut().zip(run.iter()) {
+            if index > 0 {
+                line.push_str("  ");
+            }
+            line.push_str(&pad(key, keys));
+            line.push_str(" │ ");
+            line.push_str(&if last {
+                effect.to_string()
+            } else {
+                pad(effect, effects)
+            });
+        }
+    }
+    lines.iter().map(|l| l.trim_end().to_string()).collect()
+}
+
+/// `log: PATH` in at most `room` columns. The end of a path says which
+/// file it is, so that is the part kept when the whole does not fit.
+fn log_line(path: &std::path::Path, room: usize) -> String {
+    let whole = format!("log: {}", path.display());
+    if whole.width() <= room {
+        return whole;
+    }
+    let path = path.display().to_string();
+    let fits = room.saturating_sub("log: …".width());
+    let mut start = path.len();
+    let mut used = 0;
+    for (index, c) in path.char_indices().rev() {
+        used += c.width().unwrap_or(0);
+        if used > fits {
+            break;
+        }
+        start = index;
+    }
+    format!("log: …{}", &path[start..])
+}
+
+fn draw_help(frame: &mut Frame, app: &App, scroll: &crate::app::Scroll, area: Rect) {
+    if area.width < 5 || area.height < 3 {
+        return;
+    }
+    // Content plus a border and one column of padding each side.
+    let room = area.width as usize - 4;
+    let page = help_page(app);
+    let log = app.session.log_path().map(|path| log_line(path, room));
+    let lay_out = |columns: usize| {
+        let mut lines = table_lines(&page.rows, columns);
+        let table = lines.iter().map(|l| l.width()).max().unwrap_or(room);
+        lines.extend(wrap_words(&page.commands, table.min(room).max(1), 2));
+        lines.extend(log.clone());
+        lines
+    };
+    let widest = |lines: &[String]| lines.iter().map(|l| l.width()).max().unwrap_or(0);
+    let two = lay_out(2);
+    let lines = if widest(&two) <= room && two.len() + 2 <= area.height as usize {
+        two
+    } else {
+        lay_out(1)
+    };
+    let shown = lines.len().min(area.height as usize - 2);
+    let max = lines.len() - shown;
+    scroll.max.set(max);
+    scroll.shown.set(shown);
+    let top = scroll.at.min(max);
+    let total = lines.len();
+    // Measured over every line, so the box keeps still as it scrolls.
+    let width = ((widest(&lines).max(page.title.width() + 2)) + 4).min(area.width as usize) as u16;
+    let lines = &lines[top..top + shown];
+    let height = shown as u16 + 2;
     let popup = Rect {
         x: area.x + (area.width - width) / 2,
         y: area.y + (area.height - height) / 2,
         width,
         height,
     };
-    let block = Block::bordered()
-        .title(title)
+    let mut block = Block::bordered()
+        .title(page.title)
         .padding(Padding::horizontal(1));
+    if max > 0 {
+        block =
+            block.title_bottom(Line::from(format!("{}/{total} j k", top + shown)).right_aligned());
+    }
+    let text: Vec<Line> = lines.iter().map(|l| Line::from(l.as_str())).collect();
     frame.render_widget(Clear, popup);
-    frame.render_widget(Paragraph::new(lines).block(block), popup);
+    frame.render_widget(Paragraph::new(text).block(block), popup);
 }
 
 /// `text` in rows of at most `width` columns, broken at spaces where it
@@ -826,9 +961,9 @@ fn draw_command_help(frame: &mut Frame, help: &crate::app::CommandHelp, area: Re
         .collect();
     let shown = (area.height as usize - 2).min(lines.len());
     let max_scroll = lines.len() - shown;
-    help.max_scroll.set(max_scroll);
-    help.shown.set(shown);
-    let top = help.scroll.min(max_scroll);
+    help.scroll.max.set(max_scroll);
+    help.scroll.shown.set(shown);
+    let top = help.scroll.at.min(max_scroll);
     let title_width = help.page.title.width() + 2;
     let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0);
     let width = (widest.max(title_width) + 4).min(area.width as usize) as u16;
@@ -1059,7 +1194,7 @@ pub(crate) mod tests {
     #[test]
     fn help_overlay() {
         let mut app = with_dataset();
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         insta::assert_snapshot!(render(&app, 60, 12).backend());
     }
 
@@ -1072,14 +1207,16 @@ pub(crate) mod tests {
     #[test]
     fn each_help_page_names_its_commands_and_how_to_get_details() {
         use seqpeeq_core::command::help::ENTRIES;
-        for (group, page) in [
-            ("msa", HELP_ALIGNMENT),
-            ("tree", HELP_TREE),
-            ("bam", HELP_BAM),
+        for (group, page, commands) in [
+            ("msa", HELP_ALIGNMENT, HELP_ALIGNMENT_COMMANDS),
+            ("tree", HELP_TREE, HELP_TREE_COMMANDS),
+            ("bam", HELP_BAM, HELP_BAM_COMMANDS),
         ] {
             let words: Vec<&str> = page
                 .iter()
                 .chain(HELP_SHARED)
+                .map(|(key, _)| *key)
+                .chain([commands, HELP_SHARED_COMMANDS])
                 .flat_map(|l| l.split(|c: char| c.is_whitespace() || c == ':'))
                 .collect();
             for entry in ENTRIES {
@@ -1092,7 +1229,7 @@ pub(crate) mod tests {
                 assert!(words.contains(&name), "{group} help lacks {:?}", entry.path);
             }
         }
-        assert!(HELP_SHARED.iter().any(|l| l.contains("-h")));
+        assert!(HELP_SHARED.iter().any(|(key, _)| key.contains("-h")));
     }
 
     #[test]
@@ -1213,7 +1350,10 @@ pub(crate) mod tests {
     fn tiny_terminals_do_not_panic() {
         let mut app = with_dataset();
         app.show_log = true;
-        for mode in [Mode::Help, command_line("open a very long command line")] {
+        for mode in [
+            Mode::Help(Default::default()),
+            command_line("open a very long command line"),
+        ] {
             app.mode = mode;
             for (width, height) in [(1, 1), (20, 3), (5, 40), (2, 2), (60, 7)] {
                 render(&app, width, height);
@@ -1768,47 +1908,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn help_names_every_key_and_command() {
-        let mut app = with_file("tests/data/grid.fa");
-        app.mode = Mode::Help;
-        let screen = rows(&render(&app, 80, 24)).join("\n");
-        for needle in [
-            "w save the whole alignment",
-            "e extract",
-            "Tab completes a file name after :tree link",
-            "hjkl",
-            "PgUp",
-            "Home",
-            "right-click",
-            "v V C",
-            "Esc",
-            "undo",
-            "redo",
-            "overwrite",
-            "insert",
-            "remove",
-            "R type over",
-            "z view whole alignment",
-            "delete-rows",
-            "delete-cols",
-            "extract",
-            "rename",
-            "close",
-            ":rescue FILE",
-            "Option on macOS",
-            "set -g mouse on",
-        ] {
-            assert!(
-                screen.contains(needle),
-                "help does not mention {needle:?}\n{screen}"
-            );
-        }
-        for (width, height) in [(30, 8), (10, 3), (1, 1)] {
-            render(&app, width, height);
-        }
-    }
-
-    #[test]
     fn a_long_prompt_line_shows_the_part_around_the_cursor() {
         assert_eq!(window("abcdef", 6, 4), ("def", 3));
         assert_eq!(window("abcdef", 2, 4), ("abcd", 2));
@@ -1834,27 +1933,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn every_help_page_fits_a_24_row_terminal() {
-        // Its own lines, the shared ones, the log line and the border.
-        for own in [HELP_ALIGNMENT, HELP_TREE, HELP_BAM] {
-            let rows = own.len() + HELP_SHARED.len() + 1 + 2;
-            assert!(rows <= 24, "{rows} rows, starting {:?}", own[0]);
-        }
-    }
-
-    #[test]
-    fn every_help_line_fits_a_60_column_terminal() {
-        for line in HELP_ALIGNMENT
-            .iter()
-            .chain(HELP_TREE)
-            .chain(HELP_BAM)
-            .chain(HELP_SHARED)
-        {
-            assert!(line.width() <= 56, "{} columns: {line:?}", line.width());
-        }
-    }
-
-    #[test]
     fn a_long_log_path_shows_its_end_in_help() {
         use seqpeeq_core::SessionLog;
         let dir = tempfile::tempdir().unwrap();
@@ -1863,7 +1941,7 @@ pub(crate) mod tests {
             .join("a-very-long-directory-name".repeat(6))
             .join("session-END.log");
         let mut app = App::new(Session::new(Some(SessionLog::new(log))));
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         let screen = rows(&render(&app, 60, 24)).join("\n");
         assert!(screen.contains("log: …"), "{screen}");
         assert!(screen.contains("session-END.log"), "{screen}");
@@ -1928,74 +2006,6 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn help_has_a_bam_section() {
-        let help = HELP_BAM.join("\n");
-        for text in [
-            "] [ covered",
-            "} { no coverage",
-            "m mate",
-            "s other split part",
-            "' back",
-            "g go to, Tab a contig",
-            "c list contigs",
-            "F toggle filtered",
-            "S toggle clips",
-            "click, drag, Space select   Esc clear",
-            "Tab next BAM in a stack",
-            "v v  select a region",
-            "click the coverage  allele counts there",
-            "e export reads",
-            "E export reference",
-        ] {
-            assert!(help.contains(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn help_has_a_read_axis_section() {
-        let help = HELP_BAM.join("\n");
-        for text in [
-            "a visualize, A list all alignments for a read",
-            "S search the BAM",
-        ] {
-            assert!(help.contains(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn help_has_a_tree_section() {
-        let help = HELP_TREE.join("\n");
-        for text in [
-            "p link to an open MSA",
-            "w save the whole tree   e extract the clade",
-            "Enter open/close",
-            "b lengths",
-            "o re-root on branch",
-            "a select the tips' sequences in the MSA",
-            "Space, right-click  pick several clades",
-            "O re-root at the midpoint",
-            "many: tree rename --regex RE --replace TEXT",
-        ] {
-            assert!(help.contains(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn help_alignment_wording() {
-        let help = HELP_ALIGNMENT.join("\n");
-        for text in [
-            "Shift+arrows jumps",
-            "z view whole alignment",
-            "c cycle colors",
-            "[ ] adjust name width",
-            "many: msa rename --regex RE --replace TEXT",
-            "Space, right-click a name or number  pick",
-        ] {
-            assert!(help.contains(text), "{text}");
-        }
-    }
-
     fn with_tree() -> (App, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let nwk = dir.path().join("t.nwk");
@@ -2004,50 +2014,8 @@ pub(crate) mod tests {
     }
 
     fn help_screen(app: &mut App, width: u16, height: u16) -> String {
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Default::default());
         rows(&render(app, width, height)).join("\n")
-    }
-
-    #[test]
-    fn help_is_for_the_tab_in_view() {
-        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
-        let screen = help_screen(&mut bam, 80, 24);
-        assert!(screen.contains("help: BAM"), "{screen}");
-        for has in ["m mate", "q quit"] {
-            assert!(screen.contains(has), "{has}\n{screen}");
-        }
-        for lacks in ["msa delete-rows", "b lengths"] {
-            assert!(!screen.contains(lacks), "{lacks}\n{screen}");
-        }
-        let mut aln = with_file("tests/data/grid.fa");
-        let screen = help_screen(&mut aln, 80, 24);
-        assert!(screen.contains("help: alignment"), "{screen}");
-        assert!(screen.contains("msa delete-rows"));
-        assert!(!screen.contains("m mate"));
-        let (mut tree, _tdir) = with_tree();
-        let screen = help_screen(&mut tree, 80, 24);
-        assert!(screen.contains("help: tree"), "{screen}");
-        assert!(screen.contains("o re-root"));
-        assert!(!screen.contains("m mate"));
-        let mut none = App::new(Session::new(None));
-        let screen = help_screen(&mut none, 80, 24);
-        assert!(screen.contains("┌help─"), "{screen}");
-        assert!(screen.contains(":open close use undo redo"), "{screen}");
-        for lacks in ["m mate", "msa delete-rows", "o re-root"] {
-            assert!(!screen.contains(lacks), "{lacks}\n{screen}");
-        }
-    }
-
-    #[test]
-    fn each_help_page_fits_80_by_24() {
-        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
-        let (mut tree, _tdir) = with_tree();
-        let mut aln = with_file("tests/data/grid.fa");
-        for app in [&mut bam, &mut tree, &mut aln] {
-            let screen = help_screen(app, 80, 24);
-            assert!(screen.contains("in tmux: set -g mouse on"), "{screen}");
-            assert!(screen.contains('└') && screen.contains('┘'), "{screen}");
-        }
     }
 
     #[test]
@@ -2128,21 +2096,266 @@ pub(crate) mod tests {
         out
     }
 
-    #[test]
-    fn keys_doc_has_every_help_line() {
-        let keys = doc("keys.md");
-        for line in HELP_ALIGNMENT
+    /// Every row of every help list.
+    fn all_help_rows() -> impl Iterator<Item = &'static HelpRow> {
+        HELP_ALIGNMENT
             .iter()
             .chain(HELP_TREE)
             .chain(HELP_BAM)
             .chain(HELP_SHARED)
-        {
-            let line = line.trim();
-            assert!(!line.is_empty());
+    }
+
+    /// `screen` with each run of spaces cut to one, so a padded
+    /// `w      │ save` reads `w │ save`.
+    fn squeezed(screen: &str) -> String {
+        screen
+            .split(' ')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn help_rows_fit_their_cells() {
+        for (key, effect) in all_help_rows() {
+            assert!(!key.is_empty() && !effect.is_empty(), "{key:?} {effect:?}");
+            assert!(key.width() <= 12, "key {key:?} is {} wide", key.width());
             assert!(
-                keys.contains(line),
-                "docs/keys.md lacks the help line {line:?}"
+                effect.width() <= 22,
+                "effect {effect:?} is {} wide",
+                effect.width()
             );
+        }
+    }
+
+    #[test]
+    fn table_lines_pairs_each_key_with_its_effect() {
+        assert_eq!(
+            table_lines(&[("a", "one"), ("bb", "two"), ("c", "three")], 2),
+            ["a  │ one  c │ three", "bb │ two"]
+        );
+        assert_eq!(
+            table_lines(&[("a", "one"), ("bb", "two")], 1),
+            ["a  │ one", "bb │ two"]
+        );
+    }
+
+    #[test]
+    fn help_names_every_binding() {
+        let mut app = with_file("tests/data/grid.fa");
+        app.mode = Mode::Help(Default::default());
+        let screen = squeezed(&rows(&render(&app, 80, 24)).join("\n"));
+        for needle in [
+            "w │ save the alignment",
+            "e │ extract",
+            "arrows hjkl │ move",
+            "PgUp PgDn",
+            "Home End",
+            "right-click",
+            "v │ select a block",
+            "V │ select rows",
+            "C │ select columns",
+            "Esc",
+            "u U │ undo, redo",
+            "R │ type over",
+            "z │ view whole alignment",
+            "delete-rows",
+            "delete-cols",
+            "overwrite",
+            "--regex",
+            "close",
+            ":rescue FILE",
+            "set -g mouse on",
+        ] {
+            assert!(
+                screen.contains(needle),
+                "help does not mention {needle:?}\n{screen}"
+            );
+        }
+        for (width, height) in [(30, 8), (10, 3), (1, 1)] {
+            render(&app, width, height);
+        }
+    }
+
+    #[test]
+    fn help_is_for_the_tab_in_view() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let screen = squeezed(&help_screen(&mut bam, 80, 24));
+        assert!(screen.contains("help: BAM"), "{screen}");
+        for has in ["m │ mate", "q │ quit"] {
+            assert!(screen.contains(has), "{has}\n{screen}");
+        }
+        for lacks in ["msa delete-rows", "branch lengths"] {
+            assert!(!screen.contains(lacks), "{lacks}\n{screen}");
+        }
+        let mut aln = with_file("tests/data/grid.fa");
+        let screen = squeezed(&help_screen(&mut aln, 80, 24));
+        assert!(screen.contains("help: alignment"), "{screen}");
+        assert!(screen.contains("msa delete-rows"), "{screen}");
+        assert!(!screen.contains("m │ mate"));
+        let (mut tree, _tdir) = with_tree();
+        let screen = squeezed(&help_screen(&mut tree, 80, 24));
+        assert!(screen.contains("help: tree"), "{screen}");
+        assert!(screen.contains("o │ re-root on branch"), "{screen}");
+        assert!(!screen.contains("m │ mate"));
+        let mut none = App::new(Session::new(None));
+        let screen = squeezed(&help_screen(&mut none, 80, 24));
+        assert!(screen.contains("┌help─"), "{screen}");
+        assert!(screen.contains("open close use undo redo"), "{screen}");
+        for lacks in ["m │ mate", "msa delete-rows", "re-root on branch"] {
+            assert!(!screen.contains(lacks), "{lacks}\n{screen}");
+        }
+    }
+
+    #[test]
+    fn every_help_page_fits_80_by_24_in_two_columns() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let (mut tree, _tdir) = with_tree();
+        let mut aln = with_file("tests/data/grid.fa");
+        for app in [&mut bam, &mut tree, &mut aln] {
+            // These apps have no log; a log line takes one more row, so
+            // fitting 23 rows without it is fitting 24 with it.
+            assert!(app.session.log_path().is_none());
+            let screen = help_screen(app, 80, 23);
+            assert!(screen.contains("in tmux"), "{screen}");
+            assert!(screen.contains('└') && screen.contains('┘'), "{screen}");
+            assert!(
+                screen.lines().any(|row| row.matches('│').count() >= 4),
+                "not two columns\n{screen}"
+            );
+            let bottom = screen.lines().find(|row| row.contains('└')).unwrap();
+            assert!(!bottom.contains('/'), "scrolls\n{screen}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_terminal_gets_one_column() {
+        let mut aln = with_file("tests/data/grid.fa");
+        let screen = help_screen(&mut aln, 60, 40);
+        assert!(screen.contains("Shift+arrows │ jump"), "{screen}");
+        assert!(
+            screen.lines().all(|row| row.matches('│').count() <= 3),
+            "two columns at 60 wide\n{screen}"
+        );
+    }
+
+    #[test]
+    fn help_two_columns() {
+        let app = with_file("tests/data/grid.fa");
+        let mut app = app;
+        app.mode = Mode::Help(Default::default());
+        insta::assert_snapshot!(render(&app, 80, 24).backend());
+    }
+
+    #[test]
+    fn a_short_terminal_scrolls_the_help() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let screen = help_screen(&mut bam, 60, 12);
+        let bottom = screen.lines().find(|row| row.contains('└')).unwrap();
+        assert!(bottom.contains("10/"), "{screen}");
+        assert!(!screen.contains("in tmux"), "{screen}");
+        let Mode::Help(scroll) = &mut bam.mode else {
+            unreachable!()
+        };
+        scroll.at = scroll.max.get();
+        assert!(scroll.at > 0);
+        let end = rows(&render(&bam, 60, 12)).join("\n");
+        assert!(end.contains("redo"), "{end}");
+        assert!(!end.contains("arrows hjkl"), "{end}");
+    }
+
+    #[test]
+    fn a_shrunk_window_clamps_the_help_scroll() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        bam.mode = Mode::Help(crate::app::Scroll {
+            at: 999,
+            ..Default::default()
+        });
+        for (width, height) in [(60, 12), (30, 8)] {
+            let screen = rows(&render(&bam, width, height));
+            let bottom = screen.iter().position(|row| row.contains('└')).unwrap();
+            let border: Vec<char> = screen[bottom].chars().collect();
+            let left = border.iter().position(|&c| c == '└').unwrap();
+            let right = border.iter().position(|&c| c == '┘').unwrap();
+            let inside: String = screen[bottom - 1]
+                .chars()
+                .skip(left + 1)
+                .take(right - left - 1)
+                .collect();
+            assert!(
+                !inside.trim().is_empty(),
+                "blank last row at {width}x{height}\n{}",
+                screen.join("\n")
+            );
+        }
+    }
+
+    #[test]
+    fn tab_completion_is_described_where_it_works() {
+        // Tab completes only an alignment's name after `:tree link`.
+        assert!(HELP_TREE.contains(&(":tree link", "Tab completes MSA name")));
+        for (key, _) in HELP_SHARED.iter().chain(HELP_ALIGNMENT).chain(HELP_BAM) {
+            assert!(!key.contains("Tab in"), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn right_click_names_columns_too() {
+        assert!(HELP_ALIGNMENT.contains(&("right-click", "extend; pick name, col")));
+    }
+
+    #[test]
+    fn bulk_rename_reads_as_an_option_not_a_command() {
+        for commands in [HELP_ALIGNMENT_COMMANDS, HELP_TREE_COMMANDS] {
+            assert!(commands.contains("rename (bulk: --regex)"), "{commands}");
+        }
+    }
+
+    #[test]
+    fn scrolling_the_help_keeps_the_box_still() {
+        let (mut bam, _dir) = crate::app::bam::tests::with_bam();
+        let mut edges = std::collections::BTreeSet::new();
+        for at in 0..40 {
+            bam.mode = Mode::Help(crate::app::Scroll {
+                at,
+                ..Default::default()
+            });
+            let screen = rows(&render(&bam, 60, 12));
+            let top = screen.iter().find(|row| row.contains('┌')).unwrap();
+            let left = top.chars().position(|c| c == '┌').unwrap();
+            let right = top.chars().position(|c| c == '┐').unwrap();
+            edges.insert((left, right));
+        }
+        assert_eq!(edges.len(), 1, "the box moved: {edges:?}");
+    }
+
+    #[test]
+    fn keys_doc_names_each_page_s_commands_in_a_paragraph_of_their_own() {
+        let keys = doc("keys.md");
+        for commands in [
+            HELP_ALIGNMENT_COMMANDS,
+            HELP_TREE_COMMANDS,
+            HELP_BAM_COMMANDS,
+            HELP_SHARED_COMMANDS,
+        ] {
+            let line = format!("Commands: `{commands}`. `:CMD -h` gives command details.\n");
+            let at = keys
+                .find(&line)
+                .unwrap_or_else(|| panic!("docs/keys.md lacks {line:?}"));
+            let after = &keys[at + line.len()..];
+            assert!(
+                after.is_empty() || after.starts_with('\n'),
+                "no blank line after {line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn keys_doc_has_every_help_row() {
+        let keys = doc("keys.md");
+        for (key, effect) in all_help_rows() {
+            let row = format!("| `{key}` | {effect} |");
+            assert!(keys.contains(&row), "docs/keys.md lacks the row {row:?}");
         }
     }
 

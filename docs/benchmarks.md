@@ -24,14 +24,14 @@ is timed until the file is on screen, then sent `q` to quit.
 - **seqpeeq**:
   - for an alignment or a tree, it is timed until the first screen of the file is drawn;
   - a BAM opens on the whole contig, so it is sent `g c1:1-1000` (the window IGV is sent to) and
-    timed until that window's reads have been read and drawn.
+    timed until the reads in that window have been read and drawn.
 - **termal** is timed until its first screen is drawn, down to the help line at its bottom. It
   draws nothing until it has read the whole file, so its time includes reading all of it.
 - **alv** prints the whole alignment and exits, so it is timed the way it is used, piped into
   `less -R`, until less has drawn its first screen. alv reads the whole file before it prints,
   so its time includes reading all of it.
-- **samtools tview** is opened at `c1:1`, the start of IGV's window, with the reference. It is
-  timed until the reads under its ruler and reference are drawn. It shows one screen's width of
+- **samtools tview** is opened at `c1:1`, the start of the IGV window, with the reference. It is
+  timed until the reads under its ruler and reference are drawn. It shows one screen width of
   bases, one to a column.
 - **ASCIIGenome** is opened on `c1:1-1000` with the reference, and timed until the line naming
   that window is drawn under the reads. Its prompt takes commands, so it is sent `q` and Enter.
@@ -50,22 +50,22 @@ The GUI programs are run in their script modes and timed until they exit:
 - **Memory:** each Java tool is given 16 GB (`-Xmx`). Each runs on Java from its own conda
   environment: Jalview 2.11.5 needs Java below 12, IGV 2.19 needs Java 21 and ASCIIGenome 1.21
   needs Java 17 or later.
-- **IGV's settings:** IGV runs with its home folder set to a scratch folder, so it never reads or
-  writes anyone's `~/igv`. Its preferences there make the benchmark reference the default genome, so
+- **IGV settings:** IGV runs with its home folder set to a scratch folder, so it never reads or
+  writes a real `~/igv`. Its preferences there make the benchmark reference the default genome, so
   it does not download a human genome when it starts.
-- **ASCIIGenome** runs its jar on Java directly, not through Bioconda's wrapper script, so the
+- **ASCIIGenome** runs its jar on Java directly, not through the Bioconda wrapper script, so the
   Java process is the one measured and the 16 GB limit applies. Its home folder is a scratch folder
-  too, so its command history never touches anyone's home.
-- **Jalview** is started by its own main class. The jar's entry point is a launcher that starts
+  too, so its command history never touches a real home folder.
+- **Jalview** is started by its own main class. The jar entry point is a launcher that starts
   Jalview in a second Java process and exits at once, so timing it would time only the launcher.
   Any run that exits while processes it started are still running is recorded as a failure.
-- **Start-up:** the first row of each table is a tiny file, so it shows each tool's start-up cost,
-  most of it the Java virtual machine's for the four Java tools.
+- **Start-up:** the first row of each table is a tiny file, so it shows the start-up cost of each tool,
+  most of it from the Java virtual machine for the four Java tools.
 - **Repeats:** each number is the median of 3 runs, or of 1 run when the first takes over a minute.
 - **Limits:** each run stops after 10 minutes. If a tool runs out of memory, crashes
   or hits the limit, that's recorded as such, with the reason in a note.
-- **Build:** seqpeeq is built with `--release` and termal with `cargo install`, both with Cargo's
-  default release settings and for the machine's own CPU. All eight tools run natively.
+- **Build:** seqpeeq is built with `--release` and termal with `cargo install`, both with the Cargo
+  default release settings and for the native CPU. All eight tools run natively.
 
 ## Results
 

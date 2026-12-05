@@ -10,13 +10,13 @@ The same commands work in four places:
 Each applies to the current file: the one opened last, or chosen with `use`.
 
 Add `-h` or `--help` to a command after `:` to see its help, e.g. `:msa fill -h`. `:msa -h`, `:tree -h` and `:bam -h`
-list each file type's commands, and `:help` lists them all. `seqpeeq run "msa fill -h"` prints the same help.
+list the commands for each file type, and `:help` lists them all. `seqpeeq run "msa fill -h"` prints the same help.
 
 **Naming things in commands:**
 
 - **Rows** are numbered from 1, e.g. `--rows 3-7,12`.
 - **Columns** are numbered from 1, e.g. `--cols 100-250`.
-- **Regions** are `contig:start-end`, or a contig's name for all of it.
+- **Regions** are `contig:start-end`, or a contig name for all of it.
 - **A clade** is `--tip NAME`, or `--mrca A --mrca B` (the most recent common ancestor of two tips), or `--node N`
   (the Nth node in pre-order).
 
@@ -45,19 +45,19 @@ names).
 | `msa remove --row ROW --col COL --count N` | Remove characters from one row at a column. The residues after them move left as far as the next gap, leaving gaps behind. |
 | `msa extract [rows] [--cols COLS] [--wrap N] --out FILE` | Write sequences, or parts of them, to a new FASTA file. `--wrap` sets residues per line; the default is one line per sequence. |
 | `msa rename [rows] --to NAME \| --regex RE --replace TEXT [--tree]` | Rename one sequence with `--to`, or many with `--regex` and `--replace`. `--tree` also renames the matching tips in the linked tree. |
-| `msa sort --by identity` | Reorder the sequences by identity to the consensus. Gaps count as mismatches. When the alignment is linked to one tree, the tree's clades are reordered instead and the rows follow the tree. |
+| `msa sort --by identity` | Reorder the sequences by identity to the consensus. Gaps count as mismatches. When the alignment is linked to one tree, the tree clades are reordered instead and the rows follow the tree. |
 
 ## Trees
 
 | Command | Explanation |
 |---|---|
-| `tree extract [clade] --out FILE [--seqs FILE] [--wrap N]` | Write a clade, or the whole tree with no clade given, to a new file. With `--seqs`, also write its tips' sequences from the linked alignment. |
+| `tree extract [clade] --out FILE [--seqs FILE] [--wrap N]` | Write a clade, or the whole tree with no clade given, to a new file. With `--seqs`, also write the sequences of its tips from the linked alignment. |
 | `tree prune clade [--seqs]` | Remove a clade. `--seqs` also deletes its sequences from the linked alignment. |
 | `tree reroot clade \| --outgroup TIP … \| --midpoint` | Root on the branch above a node, between an outgroup and the rest, or at the midpoint of the longest path between tips. |
-| `tree ladderize [--reverse]` | Order every node's children by tip count, fewest first (`--reverse`: most first). |
+| `tree ladderize [--reverse]` | Order the children of every node by tip count, fewest first (`--reverse`: most first). |
 | `tree rename [clade] --to NAME \| --regex RE --replace TEXT [--seqs]` | Rename one tip with `--to`, or many with `--regex` and `--replace`. `--seqs` also renames the matching sequences in the linked alignment. |
-| `tree link FILE` | Pair the tree with an open alignment, matching tip and sequence names. FILE may be the open alignment's path or just its file name. |
-| `tree unlink` | Drop the tree's link to an alignment. |
+| `tree link FILE` | Pair the tree with an open alignment, matching tip and sequence names. FILE may be the open alignment path or just its file name. |
+| `tree unlink` | Drop the link between the tree and an alignment. |
 
 ## Renaming many at once
 
@@ -93,14 +93,14 @@ step. Type them after `:` in the interface. The examples here start from names l
 |---|---|
 | `bam ref FILE` | Attach a reference FASTA to the current BAM, or to every BAM in its stack, for reference bases, mismatches and `export-ref`. |
 | `bam export-region REGION --out FILE` | Write every record overlapping a region to a new BAM, with its index. |
-| `bam export-reads [--region REGION] [--name NAME … \| --names-file FILE] [--with-mates] [--clip] [--everywhere] --out FILE` | Write reads to a new BAM, FASTA or FASTQ, chosen by `--out`'s extension. See below. |
+| `bam export-reads [--region REGION] [--name NAME … \| --names-file FILE] [--with-mates] [--clip] [--everywhere] --out FILE` | Write reads to a new BAM, FASTA or FASTQ, chosen by the `--out` extension. See below. |
 | `bam export-ref REGION --out FILE` | Write a stretch of the reference to a new FASTA. |
 | `bam stack FILE` | Stack the current BAM with an open BAM that has the same contigs. |
-| `bam unstack` | Split the current BAM's stack back into tabs. |
+| `bam unstack` | Split the current BAM stack back into tabs. |
 
 The options of `bam export-reads`:
 
-- `--with-mates` adds each read's mate and the other parts of split reads.
+- `--with-mates` adds the mate of each read and the other parts of split reads.
 - `--clip` keeps only the bases inside the region (FASTA or FASTQ).
 - `--everywhere` searches the whole BAM for the names instead of reading a region.
 
@@ -116,20 +116,20 @@ The options of `bam export-reads`:
 - Every command, opens included, one per line, with timestamps and notes as `#` comments are saved in the log.
   - Scrolling, zooming and selecting are not logged.
   - Undo and redo are logged, so a replay follows exactly what happened.
-- Each `open` records the file's full path and size. A replay warns when a file's size has changed since.
+- Each `open` records the full file path and size. A replay warns when a file size has changed since.
 - A command naming too many reads to fit on a line gives them in a names file beside the log,
   `<log>.names-N.txt`, which the command points to with `--names-file`.
 
 **Replaying:**
 
-- Since outputs are never overwritten, you should `replay` into a folder where the log's output files don't exist yet. Moving or
+- Since outputs are never overwritten, you should `replay` into a folder where the log output files don't exist yet. Moving or
   deleting the earlier outputs also works.
 - Paths are kept as they were typed, so relative paths are read from the folder you replay in. Copy the inputs
   there, or give full paths when you work.
-- Logs from seqpeeq 0.3.0 and earlier replay as they were written: a linked alignment's rows stay in file order
+- Logs from seqpeeq 0.3.0 and earlier replay as they were written: linked alignment rows stay in file order
   rather than following the tree, so row numbers name the same sequences. Newer logs say
   `# rows follow linked trees` in their header.
-- In the same way, logs from seqpeeq 0.4.0 and earlier match a tree's tips to sequences by whole name only, as they
+- In the same way, logs from seqpeeq 0.4.0 and earlier match tree tips to sequences by whole name only, as they
   did then. Newer logs say `# tips match sequences by ID` in their header.
 
 **If the log fails:** when the log can't be written (a full disk, e.g.), seqpeeq refuses further changes rather than

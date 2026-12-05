@@ -4,21 +4,39 @@
 
 ## Alignment
 
-```
-Move      arrows hjkl   Shift+arrows jumps
-          PgUp PgDn   Home End   g go to
-          / search names   n N next, previous
-Select    drag   right-click extends   v V C   Esc clear
-          Space, right-click a name or number  pick
-Edit      d delete/gap   f fill   e extract   r rename
-          many: msa rename --regex RE --replace TEXT
-          i insert (shifts)   R type over   Esc stop
-Zoom      - out   + in   z view whole alignment   W wrap
-          u U undo redo   w save the whole alignment
-          c cycle colors  [ ] adjust name width  s sort
-          msa delete-rows  delete-cols  fill  overwrite
-          msa insert  remove  extract  rename  sort
-```
+| Key | Effect |
+|---|---|
+| `arrows hjkl` | move |
+| `Shift+arrows` | jump |
+| `PgUp PgDn` | page up, down |
+| `Home End` | first, last column |
+| `g` | go to |
+| `/` | search names |
+| `n N` | next, previous match |
+| `drag` | select |
+| `right-click` | extend; pick name, col |
+| `v` | select a block |
+| `V` | select rows |
+| `C` | select columns |
+| `Space` | pick a name, number |
+| `Esc` | clear, stop typing |
+| `d` | delete / gap |
+| `f` | fill |
+| `e` | extract |
+| `r` | rename |
+| `i` | insert (shifts) |
+| `R` | type over |
+| `- +` | zoom out, in |
+| `z` | view whole alignment |
+| `W` | wrap |
+| `u U` | undo, redo |
+| `w` | save the alignment |
+| `c` | cycle colors |
+| `[ ]` | name width |
+| `s` | sort |
+
+Commands: `msa delete-rows delete-cols fill overwrite insert remove extract rename (bulk: --regex) sort`. `:CMD -h` gives command details.
+
 `c` cycles through three color modes:
 
 - **shade the majority base** (the default)
@@ -30,52 +48,81 @@ linked to a tree, it reorders the clades and the rows match the tree.
 
 ## Tree
 
-```
-Tree      jk rows  h parent  l back  Enter open/close
-          + - z zoom  b lengths  / n N find  v select
-          Space, right-click  pick several clades
-          d prune  r rename  o re-root on branch
-          O re-root at the midpoint
-          many: tree rename --regex RE --replace TEXT
-          w save the whole tree   e extract the clade
-          s ladderize  u U undo redo
-          a select the tips' sequences in the MSA
-          p link to an open MSA
-          tree extract  prune  reroot  ladderize  rename
-          tree link  unlink
-```
+| Key | Effect |
+|---|---|
+| `j k` | rows |
+| `h` | parent |
+| `l` | back |
+| `Enter` | open, close |
+| `+ - z` | zoom |
+| `b` | branch lengths |
+| `/` | find |
+| `n N` | next, previous |
+| `v` | select |
+| `Space` | pick clades |
+| `right-click` | pick clades |
+| `d` | prune |
+| `r` | rename |
+| `o` | re-root on branch |
+| `O` | re-root at midpoint |
+| `w` | save the tree |
+| `e` | extract the clade |
+| `s` | ladderize |
+| `u U` | undo, redo |
+| `a` | select tips in the MSA |
+| `p` | link to an open MSA |
+| `:tree link` | Tab completes MSA name |
+
+Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlink`. `:CMD -h` gives command details.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
-whose ID is the tip's name: the ID is the name up to the first space or tab, so tip `seqA` matches
+whose ID is the tip name: the ID is the name up to the first space or tab, so tip `seqA` matches
 `>seqA Homo sapiens COI`. A sequence of the same whole name comes first. Once linked:
 
-- the alignment's rows follow the tree's order
+- the alignment rows follow the tree order
 - pruning a clade in the tree also deletes its sequences
 - renaming a tip or a sequence renames it in both
-- sorting the alignment (`s`) reorders the tree's clades to match
+- sorting the alignment (`s`) reorders the tree clades to match
 
 `:tree unlink` undoes the link; the rows keep their order.
 
 ## BAM
 
-```
-Move      arrows hjkl   Shift+arrows a screen
-          PgUp PgDn   Home End   g go to, Tab a contig
-BAM       ] [ covered   } { no coverage   c list contigs
-          m mate   s other split part   ' back
-          - + z zoom  F toggle filtered  S toggle clips
-          click, drag, Space select   Esc clear
-          Tab next BAM in a stack   :bam stack  unstack
-          drag the coordinates, v v  select a region
-          click the coverage  allele counts there
-          e export reads   E export reference
-          a visualize, A list all alignments for a read
-          in those: S search the BAM   g go   / filter
-          bam ref export-region export-reads export-ref
-```
+| Key | Effect |
+|---|---|
+| `arrows hjkl` | move |
+| `Shift+arrows` | move a screen |
+| `PgUp PgDn` | page up, down |
+| `Home End` | start, end |
+| `g` | go to (Tab: contig) |
+| `] [` | next, prev covered |
+| `} {` | next, prev uncovered |
+| `c` | list contigs |
+| `m` | mate |
+| `s` | other split part |
+| `'` | back |
+| `- + z` | zoom |
+| `F` | toggle filtered |
+| `S` | toggle clips |
+| `click drag` | select reads |
+| `Space` | select |
+| `Esc` | clear |
+| `Tab` | next BAM in a stack |
+| `v v` | select a region |
+| `coords drag` | select a region |
+| `coverage` | click: allele counts |
+| `e` | export reads |
+| `E` | export reference |
+| `a` | visualize a read |
+| `A` | list its alignments |
+| `S in lists` | search the BAM |
+| `g in lists` | go |
+| `/ in lists` | filter |
 
-`g` takes a position on this contig, a contig's name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name.
+Commands: `bam stack unstack ref export-region export-reads export-ref`. `:CMD -h` gives command details.
+
+`g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name.
 
 **Read markings and colors:**
 
@@ -88,7 +135,7 @@ BAM       ] [ covered   } { no coverage   c list contigs
 | ![purple](screens/swatches/insertion.svg) purple cell | insertion just before this position |
 | faint lower case | soft-clipped bases, colored by base (hide with `S`) |
 | `━━━▸` `◂━━━` | a zoomed-out read |
-| gray `─━━━▸─` | a zoomed-out read's soft-clipped ends (hide with `S`) |
+| gray `─━━━▸─` | the soft-clipped ends of a zoomed-out read (hide with `S`) |
 
 Reads are colored as follows:
 
@@ -116,7 +163,7 @@ each column of the coverage row is colored according to the highest-frequency no
 A position counts only when at least 3 reads and 15% of them carry the same change, which keeps random sequencing
 errors from coloring the row. Each alternative base is counted on its own.
 
-Zoomed out, each read's bar is ticked where that read differs from the reference:
+Zoomed out, each read bar is ticked where that read differs from the reference:
 
 | Tick | Meaning |
 |---|---|
@@ -127,7 +174,7 @@ Zoomed out, each read's bar is ticked where that read differs from the reference
 
 The status line gives the mismatch rate and the insertions and deletions per kb over the reads in view.
 
-**Click the coverage row** to see the allele counts at that column's highest-frequency variant (or at the cursor's base,
+**Click the coverage row** to see the allele counts at the highest-frequency variant in that column (or at the cursor base,
 a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · depth 30`. `h` and `l` move it
 along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
@@ -138,13 +185,16 @@ along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
 ## Every file type
 
-```
-View      Tab next file   L log   ? help   q quit
-Commands  :open close use undo redo   :CMD -h details
-          :rescue FILE if the log has failed
-          Tab completes a file name after :tree link
-Mouse     wheel over the coordinates scrolls left-right
-          hold Shift (Option on macOS) to select text
-          with the terminal itself
-          in tmux: set -g mouse on
-```
+| Key | Effect |
+|---|---|
+| `Tab` | next file |
+| `L` | log |
+| `q` | quit |
+| `:CMD -h` | command details |
+| `:rescue FILE` | if the log failed |
+| `coords wheel` | scroll left, right |
+| `Shift+drag` | select terminal text |
+| `Option+drag` | the same, on macOS |
+| `in tmux` | set -g mouse on |
+
+Commands: `open close use undo redo`. `:CMD -h` gives command details.

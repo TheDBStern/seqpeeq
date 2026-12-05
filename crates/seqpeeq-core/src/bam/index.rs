@@ -176,7 +176,7 @@ pub(crate) fn load_or_build(
                 Err(_) => {
                     let cached = to_cache(&index)?;
                     format!(
-                        "{}'s folder is read-only, so the index went to {}",
+                        "the folder holding {} is read-only, so the index went to {}",
                         file_name(bam),
                         cached.display()
                     )

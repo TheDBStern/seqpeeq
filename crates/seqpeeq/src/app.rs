@@ -40,7 +40,8 @@ pub enum Mode {
     FillChar,
     /// Waiting for `y` or anything else in answer to a question.
     Confirm(Confirm),
-    Help,
+    /// `?`: the keys of the tab in view, in a box.
+    Help(Scroll),
     /// `:CMD -h`: a command's help, in a box.
     CommandHelp(CommandHelp),
     /// `c` on a BAM tab: picking a contig.
@@ -52,21 +53,51 @@ pub enum Mode {
 /// A command's help on screen, and how far it is scrolled.
 pub struct CommandHelp {
     pub page: HelpPage,
-    /// The first line shown, counting wrapped lines.
-    pub scroll: usize,
-    /// The furthest `scroll` can go and the lines the box shows, as last
+    pub scroll: Scroll,
+}
+
+/// How far a box of text is scrolled.
+#[derive(Debug)]
+pub struct Scroll {
+    /// The first line shown.
+    pub at: usize,
+    /// The furthest `at` can go and the lines the box shows, as last
     /// drawn: only drawing knows the screen's size.
-    pub max_scroll: std::cell::Cell<usize>,
+    pub max: std::cell::Cell<usize>,
     pub shown: std::cell::Cell<usize>,
+}
+
+impl Default for Scroll {
+    fn default() -> Scroll {
+        Scroll {
+            at: 0,
+            max: std::cell::Cell::new(0),
+            shown: std::cell::Cell::new(1),
+        }
+    }
+}
+
+/// Where `code` moves `scroll` to, or `None` if it is not a scrolling key.
+fn scroll_key(code: KeyCode, scroll: &Scroll) -> Option<usize> {
+    let max = scroll.max.get();
+    let page = scroll.shown.get().max(1);
+    let at = scroll.at.min(max);
+    Some(match code {
+        KeyCode::Char('j') | KeyCode::Down => (at + 1).min(max),
+        KeyCode::Char('k') | KeyCode::Up => at.saturating_sub(1),
+        KeyCode::PageDown | KeyCode::Char(' ') => (at + page).min(max),
+        KeyCode::PageUp => at.saturating_sub(page),
+        KeyCode::Home | KeyCode::Char('g') => 0,
+        KeyCode::End | KeyCode::Char('G') => max,
+        _ => return None,
+    })
 }
 
 impl CommandHelp {
     pub fn new(page: HelpPage) -> CommandHelp {
         CommandHelp {
             page,
-            scroll: 0,
-            max_scroll: std::cell::Cell::new(0),
-            shown: std::cell::Cell::new(1),
+            scroll: Scroll::default(),
         }
     }
 }
@@ -722,8 +753,10 @@ impl App {
                 // A queued open does not take the tab from a prompt, a
                 // pending fill, a question or a typed run: those were aimed
                 // at the file on screen and must land on it.
-                let pending =
-                    !matches!(self.mode, Mode::Normal | Mode::Help | Mode::CommandHelp(_));
+                let pending = !matches!(
+                    self.mode,
+                    Mode::Normal | Mode::Help(_) | Mode::CommandHelp(_)
+                );
                 if ended.is_ok()
                     && busy.follow
                     && !(busy.queued && pending)
@@ -1119,7 +1152,7 @@ impl App {
                 }
                 KeyCode::Char('q') => self.ask_quit(),
                 KeyCode::Char(':') => self.open_prompt(PromptKind::Command, ""),
-                KeyCode::Char('?') => self.mode = Mode::Help,
+                KeyCode::Char('?') => self.mode = Mode::Help(Scroll::default()),
                 KeyCode::Char('L') => self.show_log = !self.show_log,
                 KeyCode::Tab => self.step_tab(1),
                 KeyCode::BackTab => self.step_tab(-1),
@@ -1186,25 +1219,23 @@ impl App {
                     Confirm::Close => self.status = "not closed".to_string(),
                 }
             }
-            Mode::Help => self.mode = Mode::Normal,
-            Mode::CommandHelp(help) => {
-                let max = help.max_scroll.get();
-                let page = help.shown.get().max(1);
-                let at = help.scroll.min(max);
-                help.scroll = match key.code {
-                    KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | '?') => {
-                        self.mode = Mode::Normal;
-                        return;
+            Mode::Help(scroll) => match key.code {
+                KeyCode::Esc | KeyCode::Char('q' | '?') => self.mode = Mode::Normal,
+                code => match scroll_key(code, scroll) {
+                    Some(at) => scroll.at = at,
+                    None => self.mode = Mode::Normal,
+                },
+            },
+            Mode::CommandHelp(help) => match key.code {
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q' | '?') => {
+                    self.mode = Mode::Normal;
+                }
+                code => {
+                    if let Some(at) = scroll_key(code, &help.scroll) {
+                        help.scroll.at = at;
                     }
-                    KeyCode::Char('j') | KeyCode::Down => (at + 1).min(max),
-                    KeyCode::Char('k') | KeyCode::Up => at.saturating_sub(1),
-                    KeyCode::PageDown | KeyCode::Char(' ') => (at + page).min(max),
-                    KeyCode::PageUp => at.saturating_sub(page),
-                    KeyCode::Home | KeyCode::Char('g') => 0,
-                    KeyCode::End | KeyCode::Char('G') => max,
-                    _ => at,
-                };
-            }
+                }
+            },
             Mode::Contigs(_) => self.contigs_key(key),
             Mode::Links(_) => self.links_key(key),
         }
@@ -2913,12 +2944,27 @@ mod tests {
     }
 
     #[test]
-    fn help_closes_on_any_key() {
+    fn help_closes_on_any_key_but_scrolling() {
         let (mut app, ..) = setup();
         app.handle_event(&key('?'));
-        assert!(matches!(app.mode, Mode::Help));
+        let Mode::Help(scroll) = &app.mode else {
+            panic!("help did not open")
+        };
+        // Only drawing knows how far it can scroll.
+        scroll.max.set(5);
+        app.handle_event(&key('j'));
+        assert!(matches!(&app.mode, Mode::Help(s) if s.at == 1));
+        app.handle_event(&key('G'));
+        assert!(matches!(&app.mode, Mode::Help(s) if s.at == 5));
         app.handle_event(&key('x'));
         assert!(matches!(app.mode, Mode::Normal));
+        for close in [press(KeyCode::Esc), key('q'), key('?')] {
+            app.handle_event(&key('?'));
+            assert!(matches!(app.mode, Mode::Help(_)));
+            app.handle_event(&close);
+            assert!(matches!(app.mode, Mode::Normal), "{close:?} left it open");
+            assert!(!app.quit);
+        }
     }
 
     #[test]
@@ -3144,9 +3190,9 @@ mod tests {
             app.status,
             "paste ignored: press : first to paste into the command line"
         );
-        app.mode = Mode::Help;
+        app.mode = Mode::Help(Scroll::default());
         app.handle_event(&paste("q"));
-        assert!(!app.quit && matches!(app.mode, Mode::Help));
+        assert!(!app.quit && matches!(app.mode, Mode::Help(_)));
     }
 
     #[test]

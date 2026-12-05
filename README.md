@@ -17,7 +17,7 @@ It's for getting things done, not making figures
 - Extract regions of an MSA
 - Extract or prune clades of a phylogeny
 - Edit and delete bases, rows, columns, and seq names of an MSA
-- Sort an MSA's rows by identity to the consensus
+- Sort MSA rows by identity to the consensus
 - Link a phylogeny to its MSA to jointly edit both and extract sequences associated with selected tips
 - Select and export regions of a BAM file in fasta, fastq, and BAM formats
 - Follow multi-mapped and split reads everywhere they align in a BAM
@@ -197,7 +197,7 @@ For example, on an Apple M2 laptop:
   0.7 s across runs), or about 5.1 s from disk; Jalview takes 6.0 minutes and 12.7 GB.
 - **A tree of a million tips:** seqpeeq draws it in 0.43 s; FigTree takes 27 s.
 
-Times are for files already in memory unless they say otherwise; the benchmarks page also gives seqpeeq's times
+Times are for files already in memory unless they say otherwise; the benchmarks page also gives seqpeeq times
 from disk.
 
 ## Changes
