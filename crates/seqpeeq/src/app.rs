@@ -1767,9 +1767,19 @@ impl App {
             _ if zoomed => format!("wrap: {wanted} bands (zoom in to see)"),
             _ => format!("wrap: {wanted} bands"),
         };
-        let fit = ui::grid_of(self).map_or(1, |layout| layout.bands);
-        if !zoomed && fit < wanted {
-            self.status = format!("wrap: {wanted} bands, {fit} fit");
+        // A longer message can take another line in turn, so count again
+        // until the count it gives is the one shown.
+        // At most one try per band wanted.
+        for _ in 0..u32::from(wanted) {
+            if zoomed {
+                break;
+            }
+            let fit = ui::grid_of(self).map_or(1, |layout| layout.bands);
+            let said = format!("wrap: {wanted} bands, {fit} fit");
+            if fit >= wanted || self.status == said {
+                break;
+            }
+            self.status = said;
         }
         self.reveal();
     }
@@ -2432,8 +2442,12 @@ impl App {
                     _ if x + 1 >= cells.right() => 1,
                     _ => 0,
                 };
+                let left = view.left;
                 view.scroll(down, right, aln, screen);
-                // Then the cursor goes to the cell nearest the pointer.
+                // Where the screen can go no further, the drag goes on
+                // across the bands instead, a column at a time: the first
+                // and last columns are in other bands than its own.
+                let stuck = view.left == left;
                 let column = x.clamp(cells.left(), cells.right() - 1) - cells.x;
                 let line = y.clamp(cells.top(), cells.bottom() - 1) - cells.y;
                 let to = Cell {
@@ -2441,6 +2455,20 @@ impl App {
                         .min(aln.rows.saturating_sub(1)),
                     col: (grid::band_left(&layout, view, k) + column as usize * view.scale.cols)
                         .min(aln.cols.saturating_sub(1)),
+                };
+                let to = match right {
+                    1 if stuck => Cell {
+                        col: to
+                            .col
+                            .max(view.cursor.col + view.scale.cols)
+                            .min(aln.cols.saturating_sub(1)),
+                        ..to
+                    },
+                    -1 if stuck => Cell {
+                        col: to.col.min(view.cursor.col.saturating_sub(view.scale.cols)),
+                        ..to
+                    },
+                    _ => to,
                 };
                 if view.select.is_none() {
                     view.start_run(kind);
@@ -3513,6 +3541,55 @@ mod tests {
         app.handle_event(&mouse(MouseEventKind::Up(MouseButton::Left), (0, 0), NONE));
         app.handle_event(&mouse(press, (lower.x + 3, lower.y + 1), NONE));
         app.handle_event(&mouse(drag, (lower.x.saturating_sub(1), lower.y + 1), NONE));
+        assert_eq!(view(&app).left, 0);
+    }
+
+    #[test]
+    fn the_fit_count_matches_the_bands_shown() {
+        // A narrow terminal, where the longer status takes another line.
+        let (mut app, _dir) = with_text(&big());
+        app.resize(Size::new(17, 12));
+        for _ in 0..3 {
+            app.handle_event(&wrap_key());
+            let shown = active_layout(&app).bands;
+            let wanted = view(&app).wrap;
+            if shown < wanted {
+                assert!(
+                    app.status.ends_with(&format!("{shown} fit")),
+                    "{wanted} wanted, {shown} shown: {:?}",
+                    app.status
+                );
+            }
+        }
+    }
+
+    /// Drag with the left button held at `at`, `times` times over.
+    fn drag_at(app: &mut App, at: (u16, u16), times: usize) {
+        for _ in 0..times {
+            app.handle_event(&mouse(MouseEventKind::Drag(MouseButton::Left), at, NONE));
+        }
+    }
+
+    #[test]
+    fn a_drag_in_the_top_band_reaches_the_last_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let cells = active_layout(&app).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (cells.x + 2, cells.y + 1), NONE));
+        drag_at(&mut app, (cells.right() - 1, cells.y + 1), 400);
+        assert_eq!(view(&app).cursor.col, 299);
+    }
+
+    #[test]
+    fn a_drag_in_a_lower_band_reaches_the_first_column() {
+        let (mut app, _dir) = with_text(&big());
+        app.handle_event(&wrap_key());
+        let lower = active_layout(&app).band(1).cells;
+        let press = MouseEventKind::Down(MouseButton::Left);
+        app.handle_event(&mouse(press, (lower.x + 2, lower.y + 1), NONE));
+        drag_at(&mut app, (lower.x - 1, lower.y + 1), 400);
+        assert_eq!(view(&app).cursor.col, 0);
         assert_eq!(view(&app).left, 0);
     }
 
