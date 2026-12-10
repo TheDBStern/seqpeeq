@@ -221,11 +221,13 @@ pub const ENTRIES: &[Entry] = &[
     Entry {
         path: "bam export-reads",
         syntax: "bam export-reads [--region REGION] [--name NAME … | --names-file FILE] \
-                 [--with-mates] [--clip] [--everywhere] --out FILE",
+                 [--with-mates] [--clip] [--everywhere] --out FILE [--out2 FILE]",
         about: "Write reads to a new BAM, FASTA or FASTQ, chosen by the --out extension.",
         notes: &[
             REGION,
             "--name may be given more than once; --names-file reads one name per line.",
+            "--out2 writes read pairs to two FASTA or FASTQ files in the same order: R1 to --out and R2 to --out2. \
+             Mates outside the region are added, and reads with no mate are left out.",
             "--with-mates adds the mate of each read and the other parts of split reads.",
             "--clip keeps only the bases inside the region (FASTA or FASTQ).",
             "--everywhere searches the whole BAM for the names instead of reading a region.",
@@ -573,6 +575,7 @@ mod tests {
         assert!(has("bam export-region", "contig:start-end"));
         assert!(has("tree prune", "--mrca"));
         assert!(has("bam export-reads", "--with-mates"));
+        assert!(has("bam export-reads", "--out2"));
         assert!(has("msa rename", "(?i)"));
         assert!(has("tree rename", "${2}_"));
     }

@@ -1,7 +1,8 @@
 //! `bam export-reads`: a region's reads (or some of them, by name) to a new
-//! BAM, FASTA or FASTQ, with their mates and split parts if asked.
+//! BAM, FASTA or FASTQ, with their mates and split parts if asked, or the
+//! pairs among them to two files.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -79,6 +80,8 @@ pub(crate) struct ReadsArgs<'a> {
     pub names: &'a [String],
     pub names_file: Option<&'a Path>,
     pub out: &'a Path,
+    /// Where R2 goes, for pairs in two files.
+    pub out2: Option<&'a Path>,
     pub with_mates: bool,
     pub clip: bool,
 }
@@ -92,6 +95,8 @@ pub(crate) struct ReadsExport {
     /// Only these names; `None` for every read.
     names: Option<Vec<String>>,
     out: PathBuf,
+    /// With this, `out` gets each pair's R1 and this its R2.
+    out2: Option<PathBuf>,
     format: Format,
     with_mates: bool,
     clip: bool,
@@ -101,6 +106,7 @@ pub(crate) struct ReadsExport {
 #[derive(Default)]
 struct Tally {
     written: usize,
+    no_mate: usize,
     secondary: usize,
     from_part: usize,
     not_found: usize,
@@ -136,6 +142,13 @@ pub(crate) fn start_of(record: &bam::Record) -> io::Result<Option<u64>> {
         .alignment_start()
         .transpose()?
         .map(|p| p.get() as u64))
+}
+
+fn write_error(path: &Path, cause: io::Error) -> Error {
+    Error::Io {
+        path: path.to_path_buf(),
+        cause,
+    }
 }
 
 fn complement(base: u8) -> u8 {
@@ -231,6 +244,35 @@ impl ReadsExport {
                     .to_string(),
             ));
         }
+        if let Some(out2) = args.out2 {
+            let other = format_of(out2).map_err(|_| {
+                Error::Invalid(
+                    "--out2 must end in .fa, .fasta, .fna, .fq or .fastq (or those with .gz)"
+                        .to_string(),
+                )
+            })?;
+            if format == Format::Bam || other == Format::Bam {
+                return Err(Error::Invalid(
+                    "--out2 is for FASTA or FASTQ output".to_string(),
+                ));
+            }
+            if format != other {
+                return Err(Error::Invalid(
+                    "--out and --out2 must both be FASTA or both be FASTQ".to_string(),
+                ));
+            }
+            if args.clip {
+                return Err(Error::Invalid(
+                    "--clip keeps only the bases inside the region, so it cannot take --out2"
+                        .to_string(),
+                ));
+            }
+            if std::path::absolute(args.out).ok() == std::path::absolute(out2).ok() {
+                return Err(Error::Invalid(
+                    "--out and --out2 need two different files".to_string(),
+                ));
+            }
+        }
         let names = match args.names_file {
             Some(file) => Some(read_names(file)?),
             None if args.names.is_empty() => None,
@@ -262,6 +304,9 @@ impl ReadsExport {
             _ => (None, None),
         };
         refuse_taken(args.out)?;
+        if let Some(out2) = args.out2 {
+            refuse_taken(out2)?;
+        }
         if format == Format::Bam {
             refuse_taken(&with_suffix(args.out, ".bai"))?;
             refuse_taken(&with_suffix(args.out, ".csi"))?;
@@ -272,6 +317,7 @@ impl ReadsExport {
             cut,
             names,
             out: args.out.to_path_buf(),
+            out2: args.out2.map(Path::to_path_buf),
             format,
             with_mates: args.with_mates,
             clip: args.clip,
@@ -322,7 +368,7 @@ impl ReadsExport {
             }
         };
 
-        let mut applied = if self.with_mates {
+        let mut applied = if self.with_mates || self.out2.is_some() {
             let mut selected = Vec::new();
             self.walk(progress, |record| {
                 if select(record) {
@@ -330,9 +376,17 @@ impl ReadsExport {
                 }
                 Ok(true)
             })?;
-            let added = self.mates_and_parts(&selected, &mut tally, progress)?;
-            match self.format {
-                Format::Bam => {
+            // The whole file's records of the names hold their mates too.
+            let added = if everywhere {
+                Vec::new()
+            } else {
+                self.mates_and_parts(&selected, &mut tally, progress)?
+            };
+            match (&self.out2, self.format) {
+                (Some(out2), _) => {
+                    self.write_pairs(out2, &selected, &added, &mut tally, progress)?
+                }
+                (None, Format::Bam) => {
                     let mut all: Vec<&bam::Record> = selected.iter().chain(&added).collect();
                     let mut seen = HashSet::new();
                     let mut unique = Vec::with_capacity(all.len());
@@ -357,20 +411,15 @@ impl ReadsExport {
                             if i % BATCH == BATCH - 1 && progress.is_cancelled() {
                                 return Err(Error::Cancelled);
                             }
-                            put(record).map_err(|cause| self.write_error(cause))?;
+                            put(record).map_err(|cause| write_error(&self.out, cause))?;
                         }
                         Ok(())
                     })?
                 }
-                Format::Fasta | Format::Fastq => self.write_text(&mut tally, progress, |emit| {
-                    for (i, record) in selected.iter().chain(&added).enumerate() {
-                        if i % BATCH == BATCH - 1 && progress.is_cancelled() {
-                            return Err(Error::Cancelled);
-                        }
-                        emit(record)?;
-                    }
-                    Ok(())
-                })?,
+                (None, Format::Fasta | Format::Fastq) => {
+                    let all = selected.iter().chain(&added);
+                    self.write_records(&self.out, all, &mut tally, progress)?
+                }
             }
         } else {
             match self.format {
@@ -382,24 +431,26 @@ impl ReadsExport {
                         Ok(true)
                     })
                 })?,
-                Format::Fasta | Format::Fastq => self.write_text(&mut tally, progress, |emit| {
-                    // Reading stops at the first failure to write, which is
-                    // kept whole.
-                    let mut failed = None;
-                    self.walk(progress, |record| {
-                        if !select(record) {
-                            return Ok(true);
-                        }
-                        match emit(record) {
-                            Ok(()) => Ok(true),
-                            Err(error) => {
-                                failed = Some(error);
-                                Ok(false)
+                Format::Fasta | Format::Fastq => {
+                    self.write_text(&self.out, &mut tally, progress, |emit| {
+                        // Reading stops at the first failure to write, which is
+                        // kept whole.
+                        let mut failed = None;
+                        self.walk(progress, |record| {
+                            if !select(record) {
+                                return Ok(true);
                             }
-                        }
-                    })?;
-                    failed.map_or(Ok(()), Err)
-                })?,
+                            match emit(record) {
+                                Ok(()) => Ok(true),
+                                Err(error) => {
+                                    failed = Some(error);
+                                    Ok(false)
+                                }
+                            }
+                        })?;
+                        failed.map_or(Ok(()), Err)
+                    })?
+                }
             }
         };
         if progress.is_cancelled() {
@@ -423,6 +474,12 @@ impl ReadsExport {
                 };
                 extra.push_str(&format!("; {missing} {had} no read in the region"));
             }
+        }
+        if tally.no_mate > 0 {
+            extra.push_str(&format!(
+                "; left out {} with no mate",
+                count(tally.no_mate, "read")
+            ));
         }
         if tally.secondary > 0 {
             extra.push_str(&format!(
@@ -457,13 +514,6 @@ impl ReadsExport {
         }
         applied.message.push_str(&extra);
         Ok(applied)
-    }
-
-    fn write_error(&self, cause: io::Error) -> Error {
-        Error::Io {
-            path: self.out.clone(),
-            cause,
-        }
     }
 
     fn read_error(&self, cause: io::Error) -> Error {
@@ -560,17 +610,106 @@ impl ReadsExport {
         Ok(added)
     }
 
+    /// Write the pairs among the `selected` records and their mates, R1 to
+    /// `self.out` and R2 to `out2`, in the order the selection meets them.
+    /// If the second file cannot be written the first is removed again.
+    fn write_pairs(
+        &self,
+        out2: &Path,
+        selected: &[bam::Record],
+        added: &[bam::Record],
+        tally: &mut Tally,
+        progress: &Progress,
+    ) -> Result<Applied> {
+        // A mate that was not found is told as a read with no mate.
+        tally.not_found = 0;
+        let is = |record: &bam::Record, flag: u16| record.flags().bits() & flag != 0;
+        // Each read's record: its primary one, or a part if that is all.
+        let mut reads: HashMap<Key, &bam::Record> = HashMap::new();
+        for record in selected.iter().chain(added) {
+            if is(record, SECONDARY) {
+                continue;
+            }
+            match reads.entry(key_of(record)) {
+                Entry::Vacant(read) => {
+                    read.insert(record);
+                }
+                Entry::Occupied(mut read) => {
+                    if is(read.get(), SUPPLEMENTARY) && !is(record, SUPPLEMENTARY) {
+                        read.insert(record);
+                    }
+                }
+            }
+        }
+        let (mut firsts, mut seconds) = (Vec::new(), Vec::new());
+        let mut seen: HashSet<Key> = HashSet::new();
+        for record in selected {
+            if is(record, SECONDARY) {
+                tally.secondary += 1;
+                continue;
+            }
+            let (name, seg) = key_of(record);
+            if !seen.insert((name.clone(), seg)) {
+                continue;
+            }
+            // A read that is not paired has no segment, and no mate.
+            let mate = (name.clone(), if seg == 1 { 2 } else { 1 });
+            if seg == 0 || !reads.contains_key(&mate) {
+                tally.no_mate += 1;
+            } else if !seen.contains(&mate) {
+                firsts.push(reads[&(name.clone(), 1)]);
+                seconds.push(reads[&(name, 2)]);
+            }
+        }
+        let one = self.write_records(&self.out, firsts.iter().copied(), tally, progress)?;
+        let two = self
+            .write_records(out2, seconds.iter().copied(), tally, progress)
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&self.out);
+            })?;
+        Ok(Applied {
+            message: format!(
+                "wrote {} to {} and {}",
+                count(firsts.len(), "pair"),
+                file_name(&self.out),
+                file_name(out2)
+            ),
+            note: one.note.zip(two.note).map(|(a, b)| format!("{a}; {b}")),
+            created: [one.created, two.created].concat(),
+        })
+    }
+
+    /// Write `records` to a FASTA or FASTQ.
+    fn write_records<'r>(
+        &self,
+        out: &Path,
+        records: impl Iterator<Item = &'r bam::Record>,
+        tally: &mut Tally,
+        progress: &Progress,
+    ) -> Result<Applied> {
+        self.write_text(out, tally, progress, |emit| {
+            for (i, record) in records.enumerate() {
+                if i % BATCH == BATCH - 1 && progress.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                emit(record)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Write a FASTA or FASTQ, `fill` handing each record to `emit`.
     fn write_text(
         &self,
+        out: &Path,
         tally: &mut Tally,
         progress: &Progress,
         fill: impl FnOnce(&mut dyn FnMut(&bam::Record) -> Result<()>) -> Result<()>,
     ) -> Result<Applied> {
         let mut seen: HashSet<Key> = HashSet::new();
         let mut failure: Option<Error> = None;
-        let size = create_text(&self.out, |w| {
-            let filled = fill(&mut |record| self.emit(w, record, &mut seen, tally, progress));
+        let size = create_text(out, |w| {
+            let filled = fill(&mut |record| self.emit(w, out, record, &mut seen, tally, progress));
             if let Err(error) = filled {
                 failure = Some(error);
                 return Err(io::Error::other("export-reads failed"));
@@ -585,13 +724,10 @@ impl ReadsExport {
             message: format!(
                 "wrote {} to {}",
                 count(tally.written, "read"),
-                file_name(&self.out)
+                file_name(out)
             ),
-            note: Some(format!(
-                "output {} size={size}",
-                full_path(&self.out).display()
-            )),
-            created: vec![self.out.clone()],
+            note: Some(format!("output {} size={size}", full_path(out).display())),
+            created: vec![out.to_path_buf()],
         })
     }
 
@@ -600,6 +736,7 @@ impl ReadsExport {
     fn emit(
         &self,
         w: &mut dyn Write,
+        out: &Path,
         record: &bam::Record,
         seen: &mut HashSet<Key>,
         tally: &mut Tally,
@@ -615,7 +752,8 @@ impl ReadsExport {
             return Ok(());
         }
         let mut label = String::from_utf8_lossy(&key.0).into_owned();
-        if key.1 > 0 {
+        // In two files, a pair's reads have the same name.
+        if key.1 > 0 && self.out2.is_none() {
             label.push_str(&format!("/{}", key.1));
         }
         let (bases, qualities) = if self.clip {
@@ -664,7 +802,7 @@ impl ReadsExport {
                 .and_then(|()| w.write_all(&bases))
                 .and_then(|()| w.write_all(b"\n"))
         };
-        written.map_err(|cause| self.write_error(cause))?;
+        written.map_err(|cause| write_error(out, cause))?;
         tally.written += 1;
         Ok(())
     }
