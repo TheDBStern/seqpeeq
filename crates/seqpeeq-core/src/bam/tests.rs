@@ -1061,6 +1061,178 @@ fn pairs_with_an_unmapped_mate_and_regions_with_no_pairs() {
 }
 
 #[test]
+fn pairs_stay_quick_where_many_reads_start_together() {
+    let (data, cache) = dirs();
+    let mut sam = String::from("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:c\tLN:1000\n");
+    for (flags, pos, mate, bases) in [(65, 100, 400, "AACC"), (129, 400, 100, "GGTT")] {
+        for i in 0..6_000 {
+            sam.push_str(&format!(
+                "q{i}\t{flags}\tc\t{pos}\t60\t4M\t=\t{mate}\t0\t{bases}\t*\n"
+            ));
+        }
+    }
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    // Every mate in the region, then every mate outside it.
+    for (n, region) in ["c", "c:90-110"].into_iter().enumerate() {
+        let (one, two) = (format!("{n}a.fa"), format!("{n}b.fa"));
+        let line = format!(
+            "bam export-reads --region {region} --out {} --out2 {}",
+            data.path().join(&one).display(),
+            data.path().join(&two).display()
+        );
+        let done = timed(5.0, "export-reads --out2", || ex(&mut s, &line).unwrap());
+        assert_eq!(done.message, format!("wrote 6000 pairs to {one} and {two}"));
+    }
+}
+
+#[test]
+fn mates_near_and_far_are_found_in_the_order_of_their_reads() {
+    let (data, cache) = dirs();
+    let mut sam =
+        String::from("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:c\tLN:200000\n@SQ\tSN:d\tLN:1000\n");
+    for row in [
+        // e's mate is past the contig's end, and f's is not there.
+        "a 65 c 10 60 4M = 150000 0 AAAA *",
+        "b 65 c 11 60 4M d 5 0 CCCC *",
+        "e 65 c 12 60 4M d 5000 0 AAAA *",
+        "f 65 c 13 60 4M = 60000 0 AAAA *",
+        "g 65 c 14 60 4M = 5000 0 GGGG *",
+        "h 65 c 15 60 4M = 5000 0 TTTT *",
+        // A secondary alignment and another read at the mates' place.
+        "g 385 c 5000 60 4M = 14 0 ACGT *",
+        "z 0 c 5000 60 4M * 0 0 ACGT *",
+        "h 129 c 5000 60 4M = 15 0 TTTA *",
+        "g 129 c 5000 60 4M = 14 0 GGGA *",
+        "a 129 c 150000 60 4M = 10 0 AAAC *",
+        "b 129 d 5 60 4M c 11 0 CCCA *",
+    ] {
+        sam.push_str(&row.split_whitespace().collect::<Vec<_>>().join("\t"));
+        sam.push('\n');
+    }
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    let o = |name: &str| data.path().join(name);
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:1-100 --with-mates --out {}",
+            o("m.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 10 reads to m.fa; 2 mates or parts not found"
+    );
+    let text = fs::read_to_string(o("m.fa")).unwrap();
+    let names: Vec<&str> = text.lines().filter(|l| l.starts_with('>')).collect();
+    assert_eq!(
+        names,
+        [
+            ">a/1", ">b/1", ">e/1", ">f/1", ">g/1", ">h/1", ">a/2", ">b/2", ">g/2", ">h/2"
+        ]
+    );
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:1-100 --out {} --out2 {}",
+            o("p1.fa").display(),
+            o("p2.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 4 pairs to p1.fa and p2.fa; left out 2 reads with no mate"
+    );
+    assert_eq!(
+        fs::read_to_string(o("p2.fa")).unwrap(),
+        ">a\nAAAC\n>b\nCCCA\n>g\nGGGA\n>h\nTTTA\n"
+    );
+}
+
+#[test]
+fn pairs_that_share_a_name_are_matched_by_place() {
+    let (data, cache) = dirs();
+    let pairs = |records: &[&str], region: &str, n: &str| {
+        let bam = bam_from_sam(data.path(), &format!("{n}.bam"), &sam_of(records));
+        let mut s = session(cache.path());
+        open(&mut s, &bam).unwrap();
+        let (one, two) = (
+            data.path().join(format!("{n}1.fa")),
+            data.path().join(format!("{n}2.fa")),
+        );
+        let done = ex(
+            &mut s,
+            &format!(
+                "bam export-reads --region {region} --out {} --out2 {}",
+                one.display(),
+                two.display()
+            ),
+        )
+        .unwrap();
+        (
+            done.message,
+            fs::read_to_string(one).unwrap(),
+            fs::read_to_string(two).unwrap(),
+        )
+    };
+    let two_pairs = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 65 c 123 60 4M = 210 0 CCCC *",
+        "q 129 c 210 60 4M = 123 0 TTTT *",
+        "q 129 c 231 60 4M = 122 0 GGGG *",
+    ];
+    // Mates in the region, then outside it.
+    for (n, region) in [("a", "c"), ("b", "c:100-150")] {
+        assert_eq!(
+            pairs(&two_pairs, region, n),
+            (
+                format!("wrote 2 pairs to {n}1.fa and {n}2.fa"),
+                ">q\nAAAA\n>q\nCCCC\n".to_string(),
+                ">q\nGGGG\n>q\nTTTT\n".to_string()
+            )
+        );
+    }
+
+    // One pair is clear; the other's mate fields do not agree.
+    let unclear = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 65 c 123 60 4M = 400 0 CCCC *",
+        "q 129 c 210 60 4M = 123 0 TTTT *",
+        "q 129 c 231 60 4M = 122 0 GGGG *",
+    ];
+    assert_eq!(
+        pairs(&unclear, "c", "u"),
+        (
+            "wrote 1 pair to u1.fa and u2.fa; \
+             left out 2 reads with repeated names and unclear mates"
+                .to_string(),
+            ">q\nAAAA\n".to_string(),
+            ">q\nGGGG\n".to_string()
+        )
+    );
+
+    // A name used once is a pair even where the mate fields are out of
+    // date, as trimming can leave them.
+    let moved = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 129 c 235 60 4M = 120 0 GGGG *",
+    ];
+    assert_eq!(
+        pairs(&moved, "c", "m"),
+        (
+            "wrote 1 pair to m1.fa and m2.fa".to_string(),
+            ">q\nAAAA\n".to_string(),
+            ">q\nGGGG\n".to_string()
+        )
+    );
+}
+
+#[test]
 fn pairs_that_cannot_be_written_leave_nothing() {
     let (data, cache) = dirs();
     let out = tempfile::tempdir().unwrap();

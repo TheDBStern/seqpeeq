@@ -11,6 +11,10 @@ All notable changes to seqpeeq are listed here. The format follows
 - `bam export-reads` takes `--out2` to write read pairs to two FASTA or FASTQ files in the same order, R1 to `--out` and
   R2 to `--out2`.
 
+### Changed
+
+- `bam export-reads --with-mates` is much faster on deep BAMs.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

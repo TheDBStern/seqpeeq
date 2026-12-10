@@ -2,13 +2,14 @@
 //! BAM, FASTA or FASTQ, with their mates and split parts if asked, or the
 //! pairs among them to two files.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use noodles::bam;
 
 use crate::bam::export::{refuse_taken, with_suffix, write_bam};
+use crate::bam::gather::Sought;
 use crate::bam::index::file_name;
 use crate::bam::read::cigar_of;
 use crate::bam::{BamSource, Region, parse_region};
@@ -107,6 +108,7 @@ pub(crate) struct ReadsExport {
 struct Tally {
     written: usize,
     no_mate: usize,
+    unclear: usize,
     secondary: usize,
     from_part: usize,
     not_found: usize,
@@ -117,11 +119,15 @@ struct Tally {
 /// it is not paired).
 type Key = (Vec<u8>, u8);
 
-pub(crate) fn name_of(record: &bam::Record) -> Vec<u8> {
-    record.name().map(|n| n.to_vec()).unwrap_or_default()
+pub(crate) fn name_bytes(record: &bam::Record) -> &[u8] {
+    record.name().map_or(&[], |name| name.as_ref())
 }
 
-fn segment(flags: u16) -> u8 {
+pub(crate) fn name_of(record: &bam::Record) -> Vec<u8> {
+    name_bytes(record).to_vec()
+}
+
+pub(crate) fn segment(flags: u16) -> u8 {
     if flags & PAIRED == 0 {
         0
     } else if flags & FIRST != 0 {
@@ -142,6 +148,24 @@ pub(crate) fn start_of(record: &bam::Record) -> io::Result<Option<u64>> {
         .alignment_start()
         .transpose()?
         .map(|p| p.get() as u64))
+}
+
+/// Where a record is placed, if it is.
+fn place_of(record: &bam::Record) -> Option<(usize, u64)> {
+    let contig = record.reference_sequence_id().transpose().ok()??;
+    Some((contig, start_of(record).ok()??))
+}
+
+/// Where a record says its mate is placed.
+fn mate_place_of(record: &bam::Record) -> Option<(usize, u64)> {
+    let contig = record.mate_reference_sequence_id().transpose().ok()??;
+    let pos = record.mate_alignment_start().transpose().ok()??;
+    Some((contig, pos.get() as u64))
+}
+
+/// What tells one record from another.
+fn identity(record: &bam::Record) -> (Vec<u8>, u16, Option<(usize, u64)>) {
+    (name_of(record), record.flags().bits(), place_of(record))
 }
 
 fn write_error(path: &Path, cause: io::Error) -> Error {
@@ -391,13 +415,7 @@ impl ReadsExport {
                     let mut seen = HashSet::new();
                     let mut unique = Vec::with_capacity(all.len());
                     for record in all.drain(..) {
-                        let id = (
-                            name_of(record),
-                            record.flags().bits(),
-                            record.reference_sequence_id().transpose().ok().flatten(),
-                            start_of(record).ok().flatten(),
-                        );
-                        if seen.insert(id) {
+                        if seen.insert(identity(record)) {
                             unique.push(record);
                         }
                     }
@@ -481,6 +499,12 @@ impl ReadsExport {
                 count(tally.no_mate, "read")
             ));
         }
+        if tally.unclear > 0 {
+            extra.push_str(&format!(
+                "; left out {} with repeated names and unclear mates",
+                count(tally.unclear, "read")
+            ));
+        }
         if tally.secondary > 0 {
             extra.push_str(&format!(
                 "; left out {}",
@@ -524,57 +548,36 @@ impl ReadsExport {
     }
 
     /// Each selected record's mate and the other parts of its read, in the
-    /// order found, looked for among the selected records first.
+    /// order looked for, and only those not among the selected records. For
+    /// pairs in two files, only the primary records.
     fn mates_and_parts(
         &self,
         selected: &[bam::Record],
         tally: &mut Tally,
         progress: &Progress,
     ) -> Result<Vec<bam::Record>> {
-        let placed = |record: &bam::Record| -> Option<(usize, u64)> {
-            let contig = record.reference_sequence_id().transpose().ok()??;
-            Some((contig, start_of(record).ok()??))
-        };
-        let mut added: Vec<bam::Record> = Vec::new();
-        // Where each record already in hand is placed: the selected ones by
-        // their index, then the added ones by `selected.len()` plus theirs.
-        let mut at: HashMap<(usize, u64), Vec<usize>> = HashMap::new();
-        for (i, record) in selected.iter().enumerate() {
-            if let Some(place) = placed(record) {
-                at.entry(place).or_default().push(i);
+        let pairs = self.out2.is_some();
+        let mut in_hand: HashMap<(usize, u64, &[u8]), Vec<&bam::Record>> = HashMap::new();
+        for record in selected {
+            if let Some((contig, pos)) = place_of(record) {
+                let key = (contig, pos, name_bytes(record));
+                in_hand.entry(key).or_default().push(record);
             }
         }
-        let mut look = |contig: usize,
-                        pos: u64,
-                        tally: &mut Tally,
-                        want: &dyn Fn(&bam::Record) -> bool|
-         -> Result<()> {
-            let in_hand = at.get(&(contig, pos)).is_some_and(|found| {
-                found.iter().any(|&i| match selected.get(i) {
-                    Some(record) => want(record),
-                    None => want(&added[i - selected.len()]),
-                })
-            });
-            if in_hand {
-                return Ok(());
+        let mut sought: Vec<Sought> = Vec::new();
+        let mut asked: HashSet<Sought> = HashSet::new();
+        let mut look = |want: Sought| {
+            let here = in_hand.get(&(want.contig, want.pos, want.name.as_slice()));
+            let have = here.is_some_and(|records| records.iter().any(|r| want.is(r)));
+            if !have && asked.insert(want.clone()) {
+                sought.push(want);
             }
-            match self.source.record_at(contig, pos, progress, want)? {
-                Some(record) => {
-                    at.entry((contig, pos))
-                        .or_default()
-                        .push(selected.len() + added.len());
-                    added.push(record);
-                }
-                None => tally.not_found += 1,
-            }
-            Ok(())
         };
         for record in selected {
             let flags = record.flags().bits();
             if flags & SECONDARY != 0 {
                 continue;
             }
-            let name = name_of(record);
             let seg = segment(flags);
             let mate_contig = record
                 .mate_reference_sequence_id()
@@ -589,22 +592,39 @@ impl ReadsExport {
             {
                 // A mate flagged unmapped but placed beside its pair is
                 // still found and written.
-                let other = if seg == 1 { 2 } else { 1 };
-                let want = |r: &bam::Record| {
-                    let f = r.flags().bits();
-                    name_of(r) == name
-                        && segment(f) == other
-                        && f & (SECONDARY | SUPPLEMENTARY) == 0
-                };
-                look(contig, pos.get() as u64, tally, &want)?;
+                look(Sought {
+                    contig,
+                    pos: pos.get() as u64,
+                    name: name_of(record),
+                    segment: if seg == 1 { 2 } else { 1 },
+                    primary: true,
+                });
             }
-            for part in self
+            if pairs && flags & SUPPLEMENTARY == 0 {
+                continue;
+            }
+            let parts = self
                 .source
                 .sa_parts(record)
-                .map_err(|e| self.read_error(e))?
-            {
-                let want = |r: &bam::Record| name_of(r) == name && segment(r.flags().bits()) == seg;
-                look(part.place.contig, part.place.pos, tally, &want)?;
+                .map_err(|e| self.read_error(e))?;
+            // A part's SA tag gives the primary record first.
+            for part in parts.iter().take(if pairs { 1 } else { usize::MAX }) {
+                look(Sought {
+                    contig: part.place.contig,
+                    pos: part.place.pos,
+                    name: name_of(record),
+                    segment: seg,
+                    primary: pairs,
+                });
+            }
+        }
+        let mut added = Vec::new();
+        let mut seen = HashSet::new();
+        for record in self.source.find_all(&sought, progress)? {
+            match record {
+                Some(record) if seen.insert(identity(&record)) => added.push(record),
+                Some(_) => {}
+                None => tally.not_found += 1,
             }
         }
         Ok(added)
@@ -624,41 +644,57 @@ impl ReadsExport {
         // A mate that was not found is told as a read with no mate.
         tally.not_found = 0;
         let is = |record: &bam::Record, flag: u16| record.flags().bits() & flag != 0;
-        // Each read's record: its primary one, or a part if that is all.
-        let mut reads: HashMap<Key, &bam::Record> = HashMap::new();
-        for record in selected.iter().chain(added) {
-            if is(record, SECONDARY) {
-                continue;
-            }
-            match reads.entry(key_of(record)) {
-                Entry::Vacant(read) => {
-                    read.insert(record);
+        let secondary = selected.iter().filter(|r| is(r, SECONDARY)).count();
+        tally.secondary += secondary;
+        // Each name's records by segment: the primary ones, or a part where
+        // that is all there is.
+        let mut reads: HashMap<&[u8], [Vec<&bam::Record>; 3]> = HashMap::new();
+        for part in [false, true] {
+            for record in selected.iter().chain(added) {
+                if is(record, SECONDARY) || is(record, SUPPLEMENTARY) != part {
+                    continue;
                 }
-                Entry::Occupied(mut read) => {
-                    if is(read.get(), SUPPLEMENTARY) && !is(record, SUPPLEMENTARY) {
-                        read.insert(record);
-                    }
+                let read = &mut reads.entry(name_bytes(record)).or_default()
+                    [usize::from(segment(record.flags().bits()))];
+                if !part || read.is_empty() {
+                    read.push(record);
                 }
             }
         }
         let (mut firsts, mut seconds) = (Vec::new(), Vec::new());
-        let mut seen: HashSet<Key> = HashSet::new();
         for record in selected {
-            if is(record, SECONDARY) {
-                tally.secondary += 1;
+            // Each name once, where it is first met.
+            let Some([unpaired, ones, twos]) = reads.remove(name_bytes(record)) else {
+                continue;
+            };
+            tally.no_mate += unpaired.len();
+            if let ([one], [two]) = (ones.as_slice(), twos.as_slice()) {
+                firsts.push(*one);
+                seconds.push(*two);
                 continue;
             }
-            let (name, seg) = key_of(record);
-            if !seen.insert((name.clone(), seg)) {
-                continue;
+            // More than one pair has the name: mates say where each other is.
+            let mut waiting: HashMap<_, Vec<&bam::Record>> = HashMap::new();
+            for two in twos.iter().rev() {
+                if let Some(ends) = place_of(two).zip(mate_place_of(two)) {
+                    waiting.entry(ends).or_default().push(two);
+                }
             }
-            // A read that is not paired has no segment, and no mate.
-            let mate = (name.clone(), if seg == 1 { 2 } else { 1 });
-            if seg == 0 || !reads.contains_key(&mate) {
-                tally.no_mate += 1;
-            } else if !seen.contains(&mate) {
-                firsts.push(reads[&(name.clone(), 1)]);
-                seconds.push(reads[&(name, 2)]);
+            let before = firsts.len();
+            for one in &ones {
+                let ends = mate_place_of(one).zip(place_of(one));
+                let mates = ends.and_then(|ends| waiting.get_mut(&ends));
+                if let Some(two) = mates.and_then(Vec::pop) {
+                    firsts.push(*one);
+                    seconds.push(two);
+                }
+            }
+            let matched = firsts.len() - before;
+            let left = [ones.len() - matched, twos.len() - matched];
+            if left.contains(&0) {
+                tally.no_mate += left[0] + left[1];
+            } else {
+                tally.unclear += left[0] + left[1];
             }
         }
         let one = self.write_records(&self.out, firsts.iter().copied(), tally, progress)?;
@@ -748,7 +784,8 @@ impl ReadsExport {
             return Ok(());
         }
         let key = key_of(record);
-        if !seen.insert(key.clone()) {
+        // Pairs are already told apart, and may share a name.
+        if !seen.insert(key.clone()) && self.out2.is_none() {
             return Ok(());
         }
         let mut label = String::from_utf8_lossy(&key.0).into_owned();
