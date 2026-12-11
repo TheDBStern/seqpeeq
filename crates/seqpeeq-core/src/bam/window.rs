@@ -2,6 +2,7 @@
 
 use crate::Result;
 use crate::bam::read::{blocks, counted};
+use crate::bam::sample::{Sampler, read_hash};
 use crate::bam::{BamSource, Read, Region};
 use crate::progress::Progress;
 
@@ -14,16 +15,20 @@ pub struct Window {
     pub bin: u64,
     /// Mean depth of counted reads' aligned bases in each bin.
     pub depth: Vec<f32>,
-    /// Every mapped read overlapping, in file order; `None` when not asked
-    /// for or when there were more than the limit.
+    /// The mapped reads overlapping, in file order: every one, or with
+    /// `sampled`, an even sample of about the limit. `None` when not asked
+    /// for.
     pub reads: Option<Vec<Read>>,
     /// The mapped reads overlapping the region.
     pub count: usize,
+    /// Whether `reads` leaves some of them out.
+    pub sampled: bool,
 }
 
 impl BamSource {
-    /// Read `region` once: depth in bins of `bin` bases, and its reads
-    /// when `limit` is given and there are no more than that.
+    /// Read `region` once: depth in bins of `bin` bases, and when `limit`
+    /// is given its reads: all of them when there are no more than that,
+    /// else an even sample of about that many.
     pub fn window(
         &self,
         region: &Region,
@@ -35,7 +40,7 @@ impl BamSource {
         let width = region.end.saturating_sub(region.start) + 1;
         let bins = width.div_ceil(bin) as usize;
         let mut sums = vec![0u64; bins];
-        let mut reads = limit.map(|_| Vec::new());
+        let mut sampler = limit.map(|limit| Sampler::new(width, limit));
         let mut count = 0;
         let mut reached = region.start;
         progress.set_total(width);
@@ -61,12 +66,14 @@ impl BamSource {
                     reached = start.min(region.end);
                 }
             }
-            if let (Some(kept), Some(limit)) = (&mut reads, limit) {
-                if count > limit {
-                    reads = None;
-                } else {
-                    kept.push(self.read(record)?);
-                }
+            if let Some(sampler) = &mut sampler {
+                let start = record
+                    .alignment_start()
+                    .transpose()?
+                    .map_or(0, |p| p.get() as u64);
+                let name: &[u8] = record.name().map_or(b"", |n| n);
+                let hash = read_hash(name, record.flags().bits(), start);
+                sampler.offer(start, hash, || self.read(record))?;
             }
             Ok(true)
         })?;
@@ -83,12 +90,17 @@ impl BamSource {
                 s as f32 / (b - a + 1) as f32
             })
             .collect();
+        let (reads, sampled) = match sampler.map(Sampler::finish) {
+            Some((reads, sampled)) => (Some(reads), sampled),
+            None => (None, false),
+        };
         Ok(Window {
             region: *region,
             bin,
             depth,
             reads,
             count,
+            sampled,
         })
     }
 }
