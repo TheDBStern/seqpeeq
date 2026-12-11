@@ -36,6 +36,9 @@ pub enum BamCmd {
         names_file: Option<PathBuf>,
         #[arg(long, short)]
         out: PathBuf,
+        /// Write read pairs: R1 to --out, R2 to this file
+        #[arg(long)]
+        out2: Option<PathBuf>,
         /// Add each read's mate and the other parts of split reads
         #[arg(long)]
         with_mates: bool,
@@ -90,6 +93,7 @@ impl BamCmd {
                 names,
                 names_file,
                 out,
+                out2,
                 with_mates,
                 clip,
                 everywhere,
@@ -107,6 +111,9 @@ impl BamCmd {
                     words.switch("--everywhere");
                 }
                 words.flag("--out", path_word(out)?);
+                if let Some(out2) = out2 {
+                    words.flag("--out2", path_word(out2)?);
+                }
                 if *with_mates {
                     words.switch("--with-mates");
                 }

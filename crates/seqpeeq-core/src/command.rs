@@ -578,12 +578,13 @@ mod tests {
                 proptest::collection::vec(text().prop_filter("a name", |t| !t.is_empty()), 0..3),
                 proptest::option::of(path()),
                 path(),
+                proptest::option::of(path()),
                 any::<bool>(),
                 any::<bool>(),
                 any::<bool>(),
             )
                 .prop_map(
-                    |(region, names, file, out, with_mates, clip, everywhere)| {
+                    |(region, names, file, out, out2, with_mates, clip, everywhere)| {
                         // --names-file and --name are never given together.
                         let names_file = if names.is_empty() { file } else { None };
                         // --everywhere takes the place of --region.
@@ -593,6 +594,7 @@ mod tests {
                             names,
                             names_file,
                             out,
+                            out2,
                             with_mates,
                             clip,
                             everywhere,

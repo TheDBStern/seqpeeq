@@ -93,13 +93,15 @@ step. Type them after `:` in the interface. The examples here start from names l
 |---|---|
 | `bam ref FILE` | Attach a reference FASTA to the current BAM, or to every BAM in its stack, for reference bases, mismatches and `export-ref`. |
 | `bam export-region REGION --out FILE` | Write every record overlapping a region to a new BAM, with its index. |
-| `bam export-reads [--region REGION] [--name NAME … \| --names-file FILE] [--with-mates] [--clip] [--everywhere] --out FILE` | Write reads to a new BAM, FASTA or FASTQ, chosen by the `--out` extension. See below. |
+| `bam export-reads [--region REGION] [--name NAME … \| --names-file FILE] [--with-mates] [--clip] [--everywhere] --out FILE [--out2 FILE]` | Write reads to a new BAM, FASTA or FASTQ, chosen by the `--out` extension. See below. |
 | `bam export-ref REGION --out FILE` | Write a stretch of the reference to a new FASTA. |
 | `bam stack FILE` | Stack the current BAM with an open BAM that has the same contigs. |
 | `bam unstack` | Split the current BAM stack back into tabs. |
 
 The options of `bam export-reads`:
 
+- `--out2` writes read pairs to two FASTA or FASTQ files in the same order: R1 to `--out` and R2 to `--out2`. Mates
+  outside the region are added, and reads with no mate are left out.
 - `--with-mates` adds the mate of each read and the other parts of split reads.
 - `--clip` keeps only the bases inside the region (FASTA or FASTQ).
 - `--everywhere` searches the whole BAM for the names instead of reading a region.

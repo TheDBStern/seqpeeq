@@ -896,6 +896,471 @@ fn reads_export_once_each_in_their_own_orientation() {
     assert!(!o("r.txt").exists() && !o("c.bam").exists() && !o("cm.fa").exists());
 }
 
+/// A SAM text of contig `c` (1,000 bp) and these records, whose fields are
+/// parted by spaces.
+fn sam_of(records: &[&str]) -> String {
+    let mut sam = String::from("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:c\tLN:1000\n");
+    for record in records {
+        sam.push_str(&record.split_whitespace().collect::<Vec<_>>().join("\t"));
+        sam.push('\n');
+    }
+    sam
+}
+
+#[test]
+fn pairs_go_to_two_files_in_step() {
+    let (data, cache) = dirs();
+    let sam = sam_of(&[
+        "a 99 c 100 60 4M = 200 104 AACC IIII",
+        "b 163 c 120 60 4M = 220 104 AAGG *",
+        "s 0 c 130 60 4M * 0 0 TTTT *",
+        "d 65 c 140 60 4M = 900 0 ACAC *",
+        "e 97 c 150 60 4M = 600 0 GAGA *",
+        "a 147 c 200 60 4M = 100 -104 AATG ABCD",
+        "b 83 c 220 60 4M = 120 -104 CCCA *",
+        "d 129 c 900 60 4M = 140 0 GGTT *",
+    ]);
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    let o = |name: &str| data.path().join(name);
+    let read = |name: &str| fs::read_to_string(o(name)).unwrap();
+
+    // b's R2 comes first, and d's is outside the region; s is not paired,
+    // and e's mate is not in the BAM.
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:100-300 --out {} --out2 {}",
+            o("p1.fq").display(),
+            o("p2.fq").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 3 pairs to p1.fq and p2.fq; left out 2 reads with no mate"
+    );
+    assert_eq!(
+        read("p1.fq"),
+        "@a\nAACC\n+\nIIII\n@b\nTGGG\n+\n!!!!\n@d\nACAC\n+\n!!!!\n"
+    );
+    assert_eq!(
+        read("p2.fq"),
+        "@a\nCATT\n+\nDCBA\n@b\nAAGG\n+\n!!!!\n@d\nGGTT\n+\n!!!!\n"
+    );
+
+    // The region holds only R2 of d; one file is compressed.
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:890-910 --with-mates --out {} --out2 {}",
+            o("q1.fa").display(),
+            o("q2.fa.gz").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(done.message, "wrote 1 pair to q1.fa and q2.fa.gz");
+    assert_eq!(read("q1.fa"), ">d\nACAC\n");
+    let mut text = String::new();
+    use std::io::Read as _;
+    flate2::read::GzDecoder::new(File::open(o("q2.fa.gz")).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    assert_eq!(text, ">d\nGGTT\n");
+
+    // By name, from the whole file.
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --name d --name s --everywhere --out {} --out2 {}",
+            o("w1.fa").display(),
+            o("w2.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 1 pair to w1.fa and w2.fa; left out 1 read with no mate"
+    );
+    assert_eq!(read("w1.fa"), ">d\nACAC\n");
+    assert_eq!(read("w2.fa"), ">d\nGGTT\n");
+}
+
+#[test]
+fn a_pair_is_whole_when_the_region_holds_only_a_part_of_one_read() {
+    let (data, cache) = dirs();
+    let sam = sam_of(&[
+        "x 2113 c 100 60 4M6H = 700 0 AACC * SA:Z:c,500,+,4S6M,60,0;",
+        "x 65 c 500 60 4S6M = 700 0 AACCGATTAC * SA:Z:c,100,+,4M6H,60,0;",
+        "x 129 c 700 60 4M = 500 0 GGTT *",
+    ]);
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    let o = |name: &str| data.path().join(name);
+    // The second region holds both the part and its primary.
+    for (region, n) in [("c:100-110", 1), ("c:100-600", 2)] {
+        let (one, two) = (o(&format!("{n}a.fa")), o(&format!("{n}b.fa")));
+        let done = ex(
+            &mut s,
+            &format!(
+                "bam export-reads --region {region} --out {} --out2 {}",
+                one.display(),
+                two.display()
+            ),
+        )
+        .unwrap();
+        assert_eq!(done.message, format!("wrote 1 pair to {n}a.fa and {n}b.fa"));
+        assert_eq!(fs::read_to_string(one).unwrap(), ">x\nAACCGATTAC\n");
+        assert_eq!(fs::read_to_string(two).unwrap(), ">x\nGGTT\n");
+    }
+}
+
+#[test]
+fn pairs_with_an_unmapped_mate_and_regions_with_no_pairs() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let o = |name: &str| data.path().join(name);
+    let bases = super::testing::ref_bases("c2", 301, 350);
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c2:301-310 --out {} --out2 {}",
+            o("u1.fa").display(),
+            o("u2.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(done.message, "wrote 1 pair to u1.fa and u2.fa");
+    for name in ["u1.fa", "u2.fa"] {
+        assert_eq!(
+            fs::read_to_string(o(name)).unwrap(),
+            format!(">r7\n{bases}\n")
+        );
+    }
+
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c1:701-760 --out {} --out2 {}",
+            o("n1.fq").display(),
+            o("n2.fq").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 0 pairs to n1.fq and n2.fq; left out 2 reads with no mate; \
+         left out 1 secondary alignment"
+    );
+    assert_eq!(fs::read(o("n1.fq")).unwrap(), b"");
+    assert_eq!(fs::read(o("n2.fq")).unwrap(), b"");
+}
+
+#[test]
+fn pairs_stay_quick_where_many_reads_start_together() {
+    let (data, cache) = dirs();
+    let mut sam = String::from("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:c\tLN:1000\n");
+    for (flags, pos, mate, bases) in [(65, 100, 400, "AACC"), (129, 400, 100, "GGTT")] {
+        for i in 0..6_000 {
+            sam.push_str(&format!(
+                "q{i}\t{flags}\tc\t{pos}\t60\t4M\t=\t{mate}\t0\t{bases}\t*\n"
+            ));
+        }
+    }
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    // Every mate in the region, then every mate outside it.
+    for (n, region) in ["c", "c:90-110"].into_iter().enumerate() {
+        let (one, two) = (format!("{n}a.fa"), format!("{n}b.fa"));
+        let line = format!(
+            "bam export-reads --region {region} --out {} --out2 {}",
+            data.path().join(&one).display(),
+            data.path().join(&two).display()
+        );
+        let done = timed(5.0, "export-reads --out2", || ex(&mut s, &line).unwrap());
+        assert_eq!(done.message, format!("wrote 6000 pairs to {one} and {two}"));
+    }
+}
+
+#[test]
+fn mates_near_and_far_are_found_in_the_order_of_their_reads() {
+    let (data, cache) = dirs();
+    let mut sam =
+        String::from("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:c\tLN:200000\n@SQ\tSN:d\tLN:1000\n");
+    for row in [
+        // e's mate is past the contig's end, and f's is not there.
+        "a 65 c 10 60 4M = 150000 0 AAAA *",
+        "b 65 c 11 60 4M d 5 0 CCCC *",
+        "e 65 c 12 60 4M d 5000 0 AAAA *",
+        "f 65 c 13 60 4M = 60000 0 AAAA *",
+        "g 65 c 14 60 4M = 5000 0 GGGG *",
+        "h 65 c 15 60 4M = 5000 0 TTTT *",
+        // A secondary alignment and another read at the mates' place.
+        "g 385 c 5000 60 4M = 14 0 ACGT *",
+        "z 0 c 5000 60 4M * 0 0 ACGT *",
+        "h 129 c 5000 60 4M = 15 0 TTTA *",
+        "g 129 c 5000 60 4M = 14 0 GGGA *",
+        "a 129 c 150000 60 4M = 10 0 AAAC *",
+        "b 129 d 5 60 4M c 11 0 CCCA *",
+    ] {
+        sam.push_str(&row.split_whitespace().collect::<Vec<_>>().join("\t"));
+        sam.push('\n');
+    }
+    let bam = bam_from_sam(data.path(), "x.bam", &sam);
+    let mut s = session(cache.path());
+    open(&mut s, &bam).unwrap();
+    let o = |name: &str| data.path().join(name);
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:1-100 --with-mates --out {}",
+            o("m.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 10 reads to m.fa; 2 mates or parts not found"
+    );
+    let text = fs::read_to_string(o("m.fa")).unwrap();
+    let names: Vec<&str> = text.lines().filter(|l| l.starts_with('>')).collect();
+    assert_eq!(
+        names,
+        [
+            ">a/1", ">b/1", ">e/1", ">f/1", ">g/1", ">h/1", ">a/2", ">b/2", ">g/2", ">h/2"
+        ]
+    );
+    let done = ex(
+        &mut s,
+        &format!(
+            "bam export-reads --region c:1-100 --out {} --out2 {}",
+            o("p1.fa").display(),
+            o("p2.fa").display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        done.message,
+        "wrote 4 pairs to p1.fa and p2.fa; left out 2 reads with no mate"
+    );
+    assert_eq!(
+        fs::read_to_string(o("p2.fa")).unwrap(),
+        ">a\nAAAC\n>b\nCCCA\n>g\nGGGA\n>h\nTTTA\n"
+    );
+}
+
+#[test]
+fn a_split_part_is_told_from_a_secondary_alignment_beside_it() {
+    let (data, cache) = dirs();
+    // What --with-mates says and writes to a BAM, then to a FASTA.
+    let export = |records: &[&str], region: &str, n: &str| {
+        let bam = bam_from_sam(data.path(), &format!("{n}.bam"), &sam_of(records));
+        let mut s = session(cache.path());
+        open(&mut s, &bam).unwrap();
+        let (b, f) = (
+            data.path().join(format!("{n}-out.bam")),
+            data.path().join(format!("{n}-out.fa")),
+        );
+        let said = [&b, &f].map(|out| {
+            let line = format!(
+                "bam export-reads --region {region} --with-mates --out {}",
+                out.display()
+            );
+            ex(&mut s, &line).unwrap().message
+        });
+        let flags: Vec<u16> = bam_records(&b).1.into_iter().map(|r| r.1).collect();
+        (flags, said[1].clone(), fs::read_to_string(&f).unwrap())
+    };
+    let read = "a 0 c 10 60 4M4S * 0 0 AAAACCCC * SA:Z:c,500,+,4S4M,60,0;";
+    let secondary = "a 256 c 500 0 2S6M * 0 0 AAAACCCC *";
+    let part = "a 2048 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,10,+,4M4S,60,0;";
+    let fasta = ">a\nAAAACCCC\n".to_string();
+
+    // The part is found whichever comes first.
+    for (n, records) in [
+        ("first", [read, secondary, part]),
+        ("last", [read, part, secondary]),
+    ] {
+        let wrote = format!("wrote 1 read to {n}-out.fa");
+        assert_eq!(
+            export(&records, "c:1-100", n),
+            (vec![0, 2048], wrote, fasta.clone())
+        );
+    }
+
+    // A secondary alignment in the region does not stand for a part that
+    // is not.
+    let short = "a 2048 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,506,+,4M4S,60,0;";
+    let long = "a 256 c 500 0 8M * 0 0 AAAACCCC *";
+    let after = "a 0 c 506 60 4M4S * 0 0 AAAACCCC * SA:Z:c,500,+,4S4M,60,0;";
+    assert_eq!(
+        export(&[short, long, after], "c:506-520", "in"),
+        (
+            vec![256, 2048, 0],
+            "wrote 1 read to in-out.fa; left out 1 secondary alignment".to_string(),
+            fasta.clone()
+        )
+    );
+
+    // Split parts can be flagged as secondary alignments (bwa mem -M), in
+    // the region or outside it.
+    let flagged = "a 256 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,10,+,4M4S,60,0;";
+    for (n, region) in [("near", "c:1-600"), ("far", "c:1-100")] {
+        assert_eq!(
+            export(&[read, flagged], region, n),
+            (
+                vec![0, 256],
+                format!("wrote 1 read to {n}-out.fa; left out 1 secondary alignment"),
+                fasta.clone()
+            )
+        );
+    }
+}
+
+#[test]
+fn pairs_that_share_a_name_are_matched_by_place() {
+    let (data, cache) = dirs();
+    let pairs = |records: &[&str], region: &str, n: &str| {
+        let bam = bam_from_sam(data.path(), &format!("{n}.bam"), &sam_of(records));
+        let mut s = session(cache.path());
+        open(&mut s, &bam).unwrap();
+        let (one, two) = (
+            data.path().join(format!("{n}1.fa")),
+            data.path().join(format!("{n}2.fa")),
+        );
+        let done = ex(
+            &mut s,
+            &format!(
+                "bam export-reads --region {region} --out {} --out2 {}",
+                one.display(),
+                two.display()
+            ),
+        )
+        .unwrap();
+        (
+            done.message,
+            fs::read_to_string(one).unwrap(),
+            fs::read_to_string(two).unwrap(),
+        )
+    };
+    let two_pairs = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 65 c 123 60 4M = 210 0 CCCC *",
+        "q 129 c 210 60 4M = 123 0 TTTT *",
+        "q 129 c 231 60 4M = 122 0 GGGG *",
+    ];
+    // Mates in the region, then outside it.
+    for (n, region) in [("a", "c"), ("b", "c:100-150")] {
+        assert_eq!(
+            pairs(&two_pairs, region, n),
+            (
+                format!("wrote 2 pairs to {n}1.fa and {n}2.fa"),
+                ">q\nAAAA\n>q\nCCCC\n".to_string(),
+                ">q\nGGGG\n>q\nTTTT\n".to_string()
+            )
+        );
+    }
+
+    // One pair is clear; the other's mate fields do not agree.
+    let unclear = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 65 c 123 60 4M = 400 0 CCCC *",
+        "q 129 c 210 60 4M = 123 0 TTTT *",
+        "q 129 c 231 60 4M = 122 0 GGGG *",
+    ];
+    assert_eq!(
+        pairs(&unclear, "c", "u"),
+        (
+            "wrote 1 pair to u1.fa and u2.fa; \
+             left out 2 reads with repeated names and unclear mates"
+                .to_string(),
+            ">q\nAAAA\n".to_string(),
+            ">q\nGGGG\n".to_string()
+        )
+    );
+
+    // A name used once is a pair even where the mate fields are out of
+    // date, as trimming can leave them.
+    let moved = [
+        "q 65 c 122 60 4M = 231 0 AAAA *",
+        "q 129 c 235 60 4M = 120 0 GGGG *",
+    ];
+    assert_eq!(
+        pairs(&moved, "c", "m"),
+        (
+            "wrote 1 pair to m1.fa and m2.fa".to_string(),
+            ">q\nAAAA\n".to_string(),
+            ">q\nGGGG\n".to_string()
+        )
+    );
+}
+
+#[test]
+fn pairs_that_cannot_be_written_leave_nothing() {
+    let (data, cache) = dirs();
+    let out = tempfile::tempdir().unwrap();
+    let f = fixture(data.path());
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let o = |name: &str| out.path().join(name).display().to_string();
+    let mut refused = |flags: &str, one: &str, two: &str| {
+        let line = format!(
+            "bam export-reads --region c1 {flags} --out {} --out2 {}",
+            o(one),
+            o(two)
+        );
+        ex(&mut s, &line).unwrap_err().to_string()
+    };
+    assert_eq!(
+        refused("", "a.bam", "b.bam"),
+        "--out2 is for FASTA or FASTQ output"
+    );
+    assert_eq!(
+        refused("", "a.fq", "b.bam"),
+        "--out2 is for FASTA or FASTQ output"
+    );
+    assert_eq!(
+        refused("", "a.fq", "b.txt"),
+        "--out2 must end in .fa, .fasta, .fna, .fq or .fastq (or those with .gz)"
+    );
+    assert_eq!(
+        refused("", "a.fa", "b.fq"),
+        "--out and --out2 must both be FASTA or both be FASTQ"
+    );
+    assert_eq!(
+        refused("--clip", "a.fa", "b.fa"),
+        "--clip keeps only the bases inside the region, so it cannot take --out2"
+    );
+    assert_eq!(
+        refused("", "a.fa", "./a.fa"),
+        "--out and --out2 need two different files"
+    );
+    // The second file's folder is missing, so the first is removed again.
+    let error = refused("", "a.fa", "no/b.fa");
+    assert!(error.contains("b.fa"), "{error}");
+    assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+
+    // A file that is there is kept, and the other is not written.
+    fs::write(out.path().join("taken.fa"), "mine").unwrap();
+    for (one, two) in [("taken.fa", "b.fa"), ("b.fa", "taken.fa")] {
+        let error = refused("", one, two);
+        assert!(error.contains("taken.fa"), "{error}");
+    }
+    assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_to_string(out.path().join("taken.fa")).unwrap(),
+        "mine"
+    );
+
+    let line = "bam export-reads --region c1 --out a.fq --out2 b.fq";
+    assert_eq!(Command::parse_line(line).unwrap().to_line().unwrap(), line);
+}
+
 #[test]
 fn a_names_file_sits_beside_the_log() {
     let (data, cache) = dirs();

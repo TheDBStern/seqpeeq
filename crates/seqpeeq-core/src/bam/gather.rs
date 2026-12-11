@@ -1,13 +1,13 @@
 //! A read's other placements: its mate and split parts through the index,
 //! and every record of some names through the whole file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io;
 
 use noodles::bam;
 
-use super::export_reads::{name_of, start_of};
+use super::export_reads::{self, name_bytes, name_of, start_of};
 use super::read::BATCH;
 use super::{BamSource, Read, Region, segment};
 use crate::progress::Progress;
@@ -16,7 +16,94 @@ use crate::{Error, Result};
 const SECONDARY: u16 = 0x100;
 const SUPPLEMENTARY: u16 = 0x800;
 
+/// Records looked for this close together are found in one pass. An index
+/// query reads about this much around its place anyway, so reading on from
+/// one to the next costs no more than asking again.
+const ONE_PASS: u64 = 16_384;
+
+/// A record to find: the first at a place that is of one segment of a read,
+/// and is its primary alignment if `primary`. A secondary alignment is found
+/// only where there is no other, as bwa mem -M flags split parts so.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Sought {
+    pub contig: usize,
+    pub pos: u64,
+    pub name: Vec<u8>,
+    pub segment: u8,
+    pub primary: bool,
+}
+
+impl Sought {
+    /// Whether `record`, which has the name and the place, is the one.
+    pub(crate) fn is(&self, record: &bam::Record) -> bool {
+        let flags = record.flags().bits();
+        export_reads::segment(flags) == self.segment
+            && (!self.primary || flags & (SECONDARY | SUPPLEMENTARY) == 0)
+    }
+
+    /// Whether `record` is the one, and no other could be a better one.
+    pub(crate) fn is_surely(&self, record: &bam::Record) -> bool {
+        self.is(record) && record.flags().bits() & SECONDARY == 0
+    }
+}
+
 impl BamSource {
+    /// Find each of `sought`, in as few passes over the file as it takes;
+    /// `None` for one that is not there.
+    pub(crate) fn find_all(
+        &self,
+        sought: &[Sought],
+        progress: &Progress,
+    ) -> Result<Vec<Option<bam::Record>>> {
+        let mut found = vec![None; sought.len()];
+        let mut sure = vec![false; sought.len()];
+        let mut order: Vec<usize> = (0..sought.len())
+            .filter(|&i| {
+                let contig = self.contigs.get(sought[i].contig);
+                contig.is_some_and(|c| (1..=c.length).contains(&sought[i].pos))
+            })
+            .collect();
+        order.sort_by_key(|&i| (sought[i].contig, sought[i].pos));
+        for pass in order.chunk_by(|&a, &b| {
+            let (a, b) = (&sought[a], &sought[b]);
+            a.contig == b.contig && b.pos - a.pos <= ONE_PASS
+        }) {
+            let mut at: HashMap<u64, HashMap<&[u8], Vec<usize>>> = HashMap::new();
+            for &i in pass {
+                let named = at.entry(sought[i].pos).or_default();
+                named.entry(&sought[i].name).or_default().push(i);
+            }
+            let (first, last) = (&sought[pass[0]], &sought[pass[pass.len() - 1]]);
+            let region = Region {
+                contig: first.contig,
+                start: first.pos,
+                end: last.pos,
+            };
+            let mut left = pass.len();
+            self.scan(&region, progress, |record| {
+                let here = start_of(record)?.and_then(|pos| at.get(&pos));
+                for &i in here
+                    .and_then(|named| named.get(name_bytes(record)))
+                    .into_iter()
+                    .flatten()
+                {
+                    if sure[i] || !sought[i].is(record) {
+                        continue;
+                    }
+                    sure[i] = sought[i].is_surely(record);
+                    if sure[i] {
+                        left -= 1;
+                    }
+                    if sure[i] || found[i].is_none() {
+                        found[i] = Some(record.clone());
+                    }
+                }
+                Ok(left > 0)
+            })?;
+        }
+        Ok(found)
+    }
+
     /// The first record placed at `contig:pos` that `want` accepts.
     pub(crate) fn record_at(
         &self,
