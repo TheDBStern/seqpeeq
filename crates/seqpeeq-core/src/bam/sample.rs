@@ -71,6 +71,8 @@ pub(crate) struct Sampler<T> {
     all: Option<Vec<(u64, Kept<T>)>>,
     /// Past `limit`: each bin's kept items, the largest on top.
     bins: BTreeMap<u64, BinaryHeap<Kept<T>>>,
+    /// Whether an item was left out.
+    dropped: bool,
 }
 
 impl<T> Sampler<T> {
@@ -85,6 +87,7 @@ impl<T> Sampler<T> {
             offered: 0,
             all: Some(Vec::new()),
             bins: BTreeMap::new(),
+            dropped: false,
         }
     }
 
@@ -126,7 +129,10 @@ impl<T> Sampler<T> {
             });
             if heap.len() > per_bin {
                 heap.pop();
+                self.dropped = true;
             }
+        } else {
+            self.dropped = true;
         }
         Ok(())
     }
@@ -138,6 +144,7 @@ impl<T> Sampler<T> {
         heap.push(kept);
         if heap.len() > self.per_bin {
             heap.pop();
+            self.dropped = true;
         }
     }
 
@@ -149,7 +156,7 @@ impl<T> Sampler<T> {
             None => {
                 let mut kept: Vec<Kept<T>> = self.bins.into_values().flatten().collect();
                 kept.sort_by_key(|k| k.seq);
-                (kept.into_iter().map(|k| k.item).collect(), true)
+                (kept.into_iter().map(|k| k.item).collect(), self.dropped)
             }
         }
     }
@@ -247,6 +254,15 @@ mod tests {
         let (kept, sampled, _) = run(Sampler::new(100, 4), &offers);
         assert!(sampled);
         assert_eq!(kept, [0, 1, 6, 7]);
+    }
+
+    #[test]
+    fn past_the_limit_with_no_bin_full_nothing_is_sampled() {
+        // Five bins of one item each, two of them outside the 100 bp width
+        // that `per_bin` (2) was set from: every item fits.
+        let offers = [(10, 1), (60, 2), (110, 3), (160, 4), (210, 5)];
+        let (kept, sampled, _) = run(Sampler::new(100, 4), &offers);
+        assert_eq!((kept, sampled), (vec![0, 1, 2, 3, 4], false));
     }
 
     #[test]
