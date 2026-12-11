@@ -568,7 +568,7 @@ impl ReadsExport {
         let mut asked: HashSet<Sought> = HashSet::new();
         let mut look = |want: Sought| {
             let here = in_hand.get(&(want.contig, want.pos, want.name.as_slice()));
-            let have = here.is_some_and(|records| records.iter().any(|r| want.is(r)));
+            let have = here.is_some_and(|records| records.iter().any(|r| want.is_surely(r)));
             if !have && asked.insert(want.clone()) {
                 sought.push(want);
             }
@@ -619,7 +619,12 @@ impl ReadsExport {
             }
         }
         let mut added = Vec::new();
-        let mut seen = HashSet::new();
+        // A secondary alignment in hand is looked past, and may be found again.
+        let mut seen: HashSet<_> = selected
+            .iter()
+            .filter(|r| r.flags().bits() & SECONDARY != 0)
+            .map(identity)
+            .collect();
         for record in self.source.find_all(&sought, progress)? {
             match record {
                 Some(record) if seen.insert(identity(&record)) => added.push(record),

@@ -1155,6 +1155,74 @@ fn mates_near_and_far_are_found_in_the_order_of_their_reads() {
 }
 
 #[test]
+fn a_split_part_is_told_from_a_secondary_alignment_beside_it() {
+    let (data, cache) = dirs();
+    // What --with-mates says and writes to a BAM, then to a FASTA.
+    let export = |records: &[&str], region: &str, n: &str| {
+        let bam = bam_from_sam(data.path(), &format!("{n}.bam"), &sam_of(records));
+        let mut s = session(cache.path());
+        open(&mut s, &bam).unwrap();
+        let (b, f) = (
+            data.path().join(format!("{n}-out.bam")),
+            data.path().join(format!("{n}-out.fa")),
+        );
+        let said = [&b, &f].map(|out| {
+            let line = format!(
+                "bam export-reads --region {region} --with-mates --out {}",
+                out.display()
+            );
+            ex(&mut s, &line).unwrap().message
+        });
+        let flags: Vec<u16> = bam_records(&b).1.into_iter().map(|r| r.1).collect();
+        (flags, said[1].clone(), fs::read_to_string(&f).unwrap())
+    };
+    let read = "a 0 c 10 60 4M4S * 0 0 AAAACCCC * SA:Z:c,500,+,4S4M,60,0;";
+    let secondary = "a 256 c 500 0 2S6M * 0 0 AAAACCCC *";
+    let part = "a 2048 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,10,+,4M4S,60,0;";
+    let fasta = ">a\nAAAACCCC\n".to_string();
+
+    // The part is found whichever comes first.
+    for (n, records) in [
+        ("first", [read, secondary, part]),
+        ("last", [read, part, secondary]),
+    ] {
+        let wrote = format!("wrote 1 read to {n}-out.fa");
+        assert_eq!(
+            export(&records, "c:1-100", n),
+            (vec![0, 2048], wrote, fasta.clone())
+        );
+    }
+
+    // A secondary alignment in the region does not stand for a part that
+    // is not.
+    let short = "a 2048 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,506,+,4M4S,60,0;";
+    let long = "a 256 c 500 0 8M * 0 0 AAAACCCC *";
+    let after = "a 0 c 506 60 4M4S * 0 0 AAAACCCC * SA:Z:c,500,+,4S4M,60,0;";
+    assert_eq!(
+        export(&[short, long, after], "c:506-520", "in"),
+        (
+            vec![256, 2048, 0],
+            "wrote 1 read to in-out.fa; left out 1 secondary alignment".to_string(),
+            fasta.clone()
+        )
+    );
+
+    // Split parts can be flagged as secondary alignments (bwa mem -M), in
+    // the region or outside it.
+    let flagged = "a 256 c 500 60 4S4M * 0 0 AAAACCCC * SA:Z:c,10,+,4M4S,60,0;";
+    for (n, region) in [("near", "c:1-600"), ("far", "c:1-100")] {
+        assert_eq!(
+            export(&[read, flagged], region, n),
+            (
+                vec![0, 256],
+                format!("wrote 1 read to {n}-out.fa; left out 1 secondary alignment"),
+                fasta.clone()
+            )
+        );
+    }
+}
+
+#[test]
 fn pairs_that_share_a_name_are_matched_by_place() {
     let (data, cache) = dirs();
     let pairs = |records: &[&str], region: &str, n: &str| {

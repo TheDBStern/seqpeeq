@@ -22,7 +22,8 @@ const SUPPLEMENTARY: u16 = 0x800;
 const ONE_PASS: u64 = 16_384;
 
 /// A record to find: the first at a place that is of one segment of a read,
-/// and is its primary alignment if `primary`.
+/// and is its primary alignment if `primary`. A secondary alignment is found
+/// only where there is no other, as bwa mem -M flags split parts so.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Sought {
     pub contig: usize,
@@ -39,6 +40,11 @@ impl Sought {
         export_reads::segment(flags) == self.segment
             && (!self.primary || flags & (SECONDARY | SUPPLEMENTARY) == 0)
     }
+
+    /// Whether `record` is the one, and no other could be a better one.
+    pub(crate) fn is_surely(&self, record: &bam::Record) -> bool {
+        self.is(record) && record.flags().bits() & SECONDARY == 0
+    }
 }
 
 impl BamSource {
@@ -50,6 +56,7 @@ impl BamSource {
         progress: &Progress,
     ) -> Result<Vec<Option<bam::Record>>> {
         let mut found = vec![None; sought.len()];
+        let mut sure = vec![false; sought.len()];
         let mut order: Vec<usize> = (0..sought.len())
             .filter(|&i| {
                 let contig = self.contigs.get(sought[i].contig);
@@ -80,9 +87,15 @@ impl BamSource {
                     .into_iter()
                     .flatten()
                 {
-                    if found[i].is_none() && sought[i].is(record) {
-                        found[i] = Some(record.clone());
+                    if sure[i] || !sought[i].is(record) {
+                        continue;
+                    }
+                    sure[i] = sought[i].is_surely(record);
+                    if sure[i] {
                         left -= 1;
+                    }
+                    if sure[i] || found[i].is_none() {
+                        found[i] = Some(record.clone());
                     }
                 }
                 Ok(left > 0)

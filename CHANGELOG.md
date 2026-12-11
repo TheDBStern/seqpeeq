@@ -15,6 +15,11 @@ All notable changes to seqpeeq are listed here. The format follows
 
 - `bam export-reads --with-mates` is much faster on deep BAMs.
 
+### Fixed
+
+- `bam export-reads --with-mates` no longer exports a secondary alignment to a BAM in place of a split part that starts
+  at the same position.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
