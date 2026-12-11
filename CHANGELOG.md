@@ -17,6 +17,7 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ### Fixed
 
+- Deep BAMs show their reads: a view with more than 100,000 reads draws an even sample of them instead of none (#31).
 - `bam export-reads --with-mates` no longer exports a secondary alignment to a BAM in place of a split part that starts
   at the same position.
 

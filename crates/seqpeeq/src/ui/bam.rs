@@ -902,6 +902,30 @@ pub fn depth_text(view: &BamView, length: u64) -> Option<String> {
     })
 }
 
+/// When the reads in view are a sample of them, how big a share, for the
+/// status line: `sampled 3.4% of reads`.
+pub fn sampled_text(view: &BamView, length: u64) -> Option<String> {
+    let window = &reads_loaded(view, length)?.window;
+    if !window.sampled || window.count == 0 {
+        return None;
+    }
+    let kept = window.reads.as_ref()?.len();
+    let share = kept as f64 / window.count as f64 * 100.0;
+    Some(format!("sampled {} of reads", percent_text(share)))
+}
+
+/// A percentage, rounded down so that a part never reads as the whole:
+/// whole from 10, to one place below, and `<0.1%` under that.
+fn percent_text(share: f64) -> String {
+    if share >= 10.0 {
+        format!("{}%", share.floor())
+    } else if share >= 0.1 {
+        format!("{:.1}%", (share * 10.0).floor() / 10.0)
+    } else {
+        "<0.1%".to_string()
+    }
+}
+
 /// How far the reads in view differ from the reference, for the status
 /// line: `mismatches 0.52%  indels 0.32/kb`. Nothing until the reads in
 /// view are read, nor without a reference or MD tags (the status line's
@@ -1865,6 +1889,41 @@ mod tests {
             "{}",
             screen[12]
         );
+    }
+
+    #[test]
+    fn percent_is_whole_from_ten_and_one_place_below() {
+        assert_eq!(percent_text(34.4), "34%");
+        assert_eq!(percent_text(3.44), "3.4%");
+        assert_eq!(percent_text(0.1), "0.1%");
+        assert_eq!(percent_text(0.04), "<0.1%");
+        assert_eq!(percent_text(99.97), "99%", "a sample is never 100%");
+    }
+
+    #[test]
+    fn the_status_line_says_when_reads_are_sampled() {
+        let (mut app, _dir) = bam_at(101, false);
+        let screen = rows(&render(&app, 80, 14));
+        assert!(!screen[12].contains("sampled"), "{}", screen[12]);
+
+        let id = id(&app);
+        let loaded = app.bams.get_mut(&id).unwrap().loaded.as_mut().unwrap();
+        let kept = loaded.window.reads.as_ref().unwrap().len();
+        loaded.window.sampled = true;
+        loaded.window.count = 4 * kept;
+        let screen = rows(&render(&app, 80, 14));
+        assert!(
+            screen[12].contains("column = 1 bp  ·  sampled 25% of reads"),
+            "{}",
+            screen[12]
+        );
+
+        // Zoomed out past reads, the old window's sample is not in view.
+        let length = length_of(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.per_col = crate::bam_view::READS_WIDTH;
+        let (_, _, view) = app.bam().unwrap();
+        assert_eq!(sampled_text(view, length), None);
     }
 
     #[test]
