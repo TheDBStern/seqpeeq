@@ -10,6 +10,8 @@ mod pieces;
 mod read;
 mod reference;
 mod region;
+#[allow(dead_code)] // used from Task 2 of #31
+mod sample;
 mod stretch;
 mod tally;
 #[cfg(any(test, feature = "testing"))]
