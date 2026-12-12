@@ -1949,6 +1949,14 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_click_on_any_row_of_coverage_starts_the_readout() {
+        let (mut app, _dir, layout) = zoomed_fixture();
+        assert_eq!(layout.coverage.height, 4);
+        click(&mut app, (4, layout.coverage.bottom() - 1));
+        assert!(view(&app).readout);
+    }
+
+    #[test]
     fn the_readout_follows_the_cursor_and_ends_on_other_clicks() {
         let (mut app, _dir, layout) = zoomed_fixture();
         let start = |app: &mut App| {

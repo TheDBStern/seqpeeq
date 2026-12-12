@@ -145,7 +145,8 @@ Reads are colored as follows:
 - **no color:** none of these.
 
 A **dimmed** read has mapping quality 0, or is secondary, a duplicate or QC-failed. Dimmed reads don't count towards
-coverage. The ![blue](screens/swatches/coverage.svg) blue bars along the top show coverage, and selected reads have a ![gray](screens/swatches/selected.svg) gray
+coverage. The ![blue](screens/swatches/coverage.svg) blue bars along the top show coverage, four rows tall (fewer when the terminal is short), scaled to the deepest
+column in view, and selected reads have a ![gray](screens/swatches/selected.svg) gray
 background.
 
 **Where the reads differ from the reference.** With a reference attached (`bam ref FILE`) or MD tags in the reads,

@@ -14,10 +14,12 @@ All notable changes to seqpeeq are listed here. The format follows
 ### Changed
 
 - `bam export-reads --with-mates` is much faster on deep BAMs.
+- The coverage track above the reads is four rows tall, so depths that differ by a quarter are easier to tell apart.
 
 ### Fixed
 
 - Deep BAMs show their reads: a view with more than 100,000 reads draws an even sample of them instead of none (#31).
+  Clicking the coverage row then gives estimates for every read, marked `~`.
 - `bam export-reads --with-mates` no longer exports a secondary alignment to a BAM in place of a split part that starts
   at the same position.
 
