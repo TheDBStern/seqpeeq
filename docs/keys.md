@@ -16,8 +16,7 @@
 | `drag` | select |
 | `right-click` | extend; pick name, col |
 | `v` | select a block |
-| `V` | select rows |
-| `C` | select columns |
+| `V C` | select rows, columns |
 | `Space` | pick a name, number |
 | `Esc` | clear, stop typing |
 | `d` | delete / gap |
@@ -34,6 +33,8 @@
 | `c` | cycle colors |
 | `[ ]` | name width |
 | `s` | sort |
+| `t` | compare to this one |
+| `} {` | next, prev group site |
 
 Commands: `msa delete-rows delete-cols fill overwrite insert remove extract rename (bulk: --regex) sort`. `:CMD -h` gives command details.
 
@@ -43,8 +44,29 @@ Commands: `msa delete-rows delete-cols fill overwrite insert remove extract rena
 - **color each base** by its letter
 - **no color**
 
+While there is a target (`t`, below), a fourth mode colors only the **differences from the target**.
+
 `s` sorts the rows by identity to the consensus (`msa sort --by identity`). On an alignment
 linked to a tree, it reorders the clades and the rows match the tree.
+
+**Comparing to one sequence.** `t` makes the sequence under the cursor the target. The bases that differ from it are
+colored, and the rest are dimmed. `t` on the target again stops comparing. The target isn't logged, and it stays with its
+sequence when rows move.
+
+- **Find the closest relatives:** `s` now sorts by identity to the target (`msa sort --by identity --to NAME`) and names
+  the closest sequence. On an alignment linked to a tree, the clade holding the target goes first.
+- **Find what groups the target with others:** select their rows (`Space`, `V`, or `a` from the tree). `}` and `{` then
+  go to the next and previous grouping site: a base, deletion or insertion that the target and the selected rows share
+  and the others lack. `▼` marks these sites above the columns, and the status line says who has what.
+- **See every difference:** with no rows selected, `}` and `{` go to each column where any sequence differs from the
+  target.
+- **Zoomed out,** a cell with any difference is colored by its base, or ![purple](screens/swatches/several.svg) purple
+  for several different bases. The number beside each name is how many bases differ.
+
+A column still counts as a grouping site when a few other sequences share the base: up to 1 in 10 of them, and always
+one. The status line names them. `N`s, ambiguity codes and gaps at the ends of a sequence say nothing either way. Gaps
+inside a sequence count only towards shared deletions and insertions, not as differences. When sorting, sequences that
+cover less than half of the target go last.
 
 ## Tree
 

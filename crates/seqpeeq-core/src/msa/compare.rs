@@ -21,8 +21,7 @@ const GAP: u8 = b'-';
 /// in upper case.
 const UNKNOWN: u8 = 0;
 
-/// The state of every byte but a gap, by alphabet: its base, or
-/// [`UNKNOWN`].
+/// The state of every byte, by alphabet: its base, [`GAP`] or [`UNKNOWN`].
 /// RNA and DNA are compared as one, so a nucleotide U is a T.
 static NUCLEOTIDES: [u8; 256] = known(b"ACGTU", b"ACGTT");
 static RESIDUES: [u8; 256] = known(b"ACDEFGHIKLMNOPQRSTUVWY", b"ACDEFGHIKLMNOPQRSTUVWY");
@@ -31,6 +30,8 @@ static RESIDUES: [u8; 256] = known(b"ACDEFGHIKLMNOPQRSTUVWY", b"ACDEFGHIKLMNOPQR
 /// in `states`.
 const fn known<const N: usize>(letters: &[u8; N], states: &[u8; N]) -> [u8; 256] {
     let mut table = [UNKNOWN; 256];
+    table[b'-' as usize] = GAP;
+    table[b'.' as usize] = GAP;
     let mut i = 0;
     while i < N {
         table[letters[i] as usize] = states[i];
@@ -64,17 +65,15 @@ fn to_states(bases: &[u8; 256], row: &mut [u8]) -> Range<usize> {
     row[..extent.start].fill(UNKNOWN);
     row[extent.end..].fill(UNKNOWN);
     for cell in &mut row[extent.clone()] {
-        *cell = if is_gap(*cell) {
-            GAP
-        } else {
-            bases[*cell as usize]
-        };
+        *cell = bases[*cell as usize];
     }
     extent
 }
 
+/// Whether a state is a known base: letters come after both other states.
+/// One comparison, as it is asked of every residue of an alignment.
 fn is_base(state: u8) -> bool {
-    state != UNKNOWN && state != GAP
+    state > GAP
 }
 
 impl Alignment {
@@ -154,7 +153,7 @@ impl Target {
     pub fn difference(&self, col: usize, residue: u8) -> Option<u8> {
         let own = self.base(col)?;
         let base = self.bases[residue as usize];
-        (base != UNKNOWN && base != own).then_some(base)
+        (is_base(base) && base != own).then_some(base)
     }
 }
 
@@ -340,9 +339,18 @@ impl Comparison {
 
 /// The differences among `states`, beside the target's in the same columns.
 fn differs(states: &[u8], target: &[u8]) -> Differs {
+    let differ = |(&state, &own): (&u8, &u8)| state != own && is_base(state) && is_base(own);
+    // Most stretches hold none, which is quicker to see all at once.
+    let any = states
+        .iter()
+        .zip(target)
+        .fold(false, |any, pair| any | differ(pair));
     let mut found = Differs::No;
+    if !any {
+        return found;
+    }
     for (&state, &own) in states.iter().zip(target) {
-        if state != own && is_base(state) && is_base(own) {
+        if differ((&state, &own)) {
             found = found.and(Differs::One(state));
         }
     }

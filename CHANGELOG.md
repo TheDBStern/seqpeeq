@@ -10,6 +10,12 @@ All notable changes to seqpeeq are listed here. The format follows
 
 - `bam export-reads` takes `--out2` to write read pairs to two FASTA or FASTQ files in the same order, R1 to `--out` and
   R2 to `--out2`.
+- `t` in an alignment compares every sequence to the one under the cursor: its differences are colored, at full size and
+  zoomed out (#32).
+- `}` and `{` in an alignment go to the next and previous site that groups that sequence with the selected ones: a base,
+  deletion or insertion that they share and the others lack (#32).
+- `msa sort --by identity --to NAME` (or `--to-row ROW`) sorts by identity to one sequence. `s` does this while comparing
+  to one (#32).
 
 ### Changed
 

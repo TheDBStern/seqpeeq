@@ -1,0 +1,938 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="510" viewBox="0 0 840 510" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+<rect width="100%" height="100%" fill="#1e1e1e"/>
+<rect x="0" y="0" width="67.2" height="17" fill="#d4d4d4"/>
+<rect x="0" y="51" width="16.8" height="17" fill="#585858"/>
+<rect x="16.8" y="51" width="210" height="17" fill="#585858"/>
+<rect x="235.2" y="51" width="109.2" height="17" fill="#585858"/>
+<rect x="344.4" y="51" width="8.4" height="17" fill="#d7af00"/>
+<rect x="352.8" y="51" width="210" height="17" fill="#585858"/>
+<rect x="562.8" y="51" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="51" width="134.4" height="17" fill="#585858"/>
+<rect x="705.6" y="51" width="8.4" height="17" fill="#d7af00"/>
+<rect x="714" y="51" width="8.4" height="17" fill="#585858"/>
+<rect x="722.4" y="51" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="51" width="25.2" height="17" fill="#585858"/>
+<rect x="756" y="51" width="8.4" height="17" fill="#d7af00"/>
+<rect x="764.4" y="51" width="75.6" height="17" fill="#585858"/>
+<rect x="0" y="68" width="16.8" height="17" fill="#585858"/>
+<rect x="16.8" y="68" width="210" height="17" fill="#585858"/>
+<rect x="235.2" y="68" width="84" height="17" fill="#585858"/>
+<rect x="319.2" y="68" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="68" width="16.8" height="17" fill="#585858"/>
+<rect x="344.4" y="68" width="8.4" height="17" fill="#d7af00"/>
+<rect x="352.8" y="68" width="210" height="17" fill="#585858"/>
+<rect x="562.8" y="68" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="68" width="8.4" height="17" fill="#585858"/>
+<rect x="579.6" y="68" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="588" y="68" width="134.4" height="17" fill="#585858"/>
+<rect x="722.4" y="68" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="68" width="8.4" height="17" fill="#585858"/>
+<rect x="739.2" y="68" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="747.6" y="68" width="8.4" height="17" fill="#585858"/>
+<rect x="756" y="68" width="8.4" height="17" fill="#d7af00"/>
+<rect x="764.4" y="68" width="75.6" height="17" fill="#585858"/>
+<rect x="0" y="85" width="16.8" height="17" fill="#585858"/>
+<rect x="16.8" y="85" width="210" height="17" fill="#585858"/>
+<rect x="235.2" y="85" width="109.2" height="17" fill="#585858"/>
+<rect x="344.4" y="85" width="8.4" height="17" fill="#d7af00"/>
+<rect x="352.8" y="85" width="151.2" height="17" fill="#585858"/>
+<rect x="504" y="85" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="512.4" y="85" width="25.2" height="17" fill="#585858"/>
+<rect x="537.6" y="85" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="546" y="85" width="16.8" height="17" fill="#585858"/>
+<rect x="562.8" y="85" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="85" width="8.4" height="17" fill="#585858"/>
+<rect x="579.6" y="85" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="588" y="85" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="596.4" y="85" width="126" height="17" fill="#585858"/>
+<rect x="722.4" y="85" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="85" width="25.2" height="17" fill="#585858"/>
+<rect x="756" y="85" width="8.4" height="17" fill="#d7af00"/>
+<rect x="764.4" y="85" width="75.6" height="17" fill="#585858"/>
+<rect x="0" y="102" width="16.8" height="17" fill="#585858"/>
+<rect x="16.8" y="102" width="210" height="17" fill="#585858"/>
+<rect x="235.2" y="102" width="84" height="17" fill="#585858"/>
+<rect x="319.2" y="102" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="102" width="16.8" height="17" fill="#585858"/>
+<rect x="344.4" y="102" width="8.4" height="17" fill="#d7af00"/>
+<rect x="352.8" y="102" width="58.8" height="17" fill="#585858"/>
+<rect x="411.6" y="102" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="420" y="102" width="142.8" height="17" fill="#585858"/>
+<rect x="562.8" y="102" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="102" width="8.4" height="17" fill="#585858"/>
+<rect x="579.6" y="102" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="588" y="102" width="67.2" height="17" fill="#585858"/>
+<rect x="655.2" y="102" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="663.6" y="102" width="58.8" height="17" fill="#585858"/>
+<rect x="722.4" y="102" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="102" width="25.2" height="17" fill="#585858"/>
+<rect x="756" y="102" width="8.4" height="17" fill="#d7af00"/>
+<rect x="764.4" y="102" width="75.6" height="17" fill="#585858"/>
+<rect x="319.2" y="119" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="119" width="8.4" height="17" fill="#d7af00"/>
+<rect x="344.4" y="119" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="119" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="119" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="487.2" y="119" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="119" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="579.6" y="119" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="663.6" y="119" width="8.4" height="17" fill="#d7af00"/>
+<rect x="722.4" y="119" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="747.6" y="119" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="756" y="119" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="119" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="136" width="16.8" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="136" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="136" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="136" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="136" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="579.6" y="136" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="722.4" y="136" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="136" width="8.4" height="17" fill="#d7af00"/>
+<rect x="764.4" y="136" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="823.2" y="136" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="153" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="153" width="8.4" height="17" fill="#d7af00"/>
+<rect x="344.4" y="153" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="153" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="153" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="487.2" y="153" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="153" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="579.6" y="153" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="604.8" y="153" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="663.6" y="153" width="8.4" height="17" fill="#d7af00"/>
+<rect x="722.4" y="153" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="747.6" y="153" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="756" y="153" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="153" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="170" width="16.8" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="170" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="170" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="170" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="487.2" y="170" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="170" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="579.6" y="170" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="688.8" y="170" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="722.4" y="170" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="170" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="170" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="187" width="16.8" height="17" fill="#d75f5f"/>
+<rect x="336" y="187" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="344.4" y="187" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="187" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="187" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="487.2" y="187" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="187" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="579.6" y="187" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="613.2" y="187" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="663.6" y="187" width="8.4" height="17" fill="#d7af00"/>
+<rect x="714" y="187" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="722.4" y="187" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="747.6" y="187" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="756" y="187" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="187" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="204" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="204" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="361.2" y="204" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="204" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="204" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="204" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="204" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="714" y="204" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="722.4" y="204" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="204" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="204" width="8.4" height="17" fill="#d7af00"/>
+<rect x="806.4" y="204" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="823.2" y="204" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="831.6" y="204" width="8.4" height="17" fill="#d7af00"/>
+<rect x="319.2" y="221" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="221" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="221" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="221" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="221" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="221" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="221" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="722.4" y="221" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="221" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="221" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="238" width="16.8" height="17" fill="#d75f5f"/>
+<rect x="336" y="238" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="344.4" y="238" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="238" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="445.2" y="238" width="8.4" height="17" fill="#d7af00"/>
+<rect x="470.4" y="238" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="487.2" y="238" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="238" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="579.6" y="238" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="688.8" y="238" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="722.4" y="238" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="238" width="8.4" height="17" fill="#d7af00"/>
+<rect x="772.8" y="238" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="823.2" y="238" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="344.4" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="255" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="386.4" y="255" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="470.4" y="255" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="504" y="255" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="255" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="255" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="714" y="255" width="16.8" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="772.8" y="255" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="798" y="255" width="8.4" height="17" fill="#d7af00"/>
+<rect x="806.4" y="255" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="823.2" y="255" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="272" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="272" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="272" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="272" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="272" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="272" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="272" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="655.2" y="272" width="8.4" height="17" fill="#d7af00"/>
+<rect x="680.4" y="272" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="272" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="272" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="272" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="289" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="289" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="289" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="386.4" y="289" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="453.6" y="289" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="289" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="504" y="289" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="289" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="289" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="289" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="705.6" y="289" width="25.2" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="289" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="289" width="8.4" height="17" fill="#d7af00"/>
+<rect x="806.4" y="289" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="823.2" y="289" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="260.4" y="306" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="306" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="306" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="306" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="386.4" y="306" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="470.4" y="306" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="504" y="306" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="306" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="306" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="306" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="705.6" y="306" width="25.2" height="17" fill="#d75f5f"/>
+<rect x="730.8" y="306" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="306" width="8.4" height="17" fill="#d7af00"/>
+<rect x="806.4" y="306" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="823.2" y="306" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="235.2" y="323" width="16.8" height="17" fill="#5faf5f"/>
+<rect x="277.2" y="323" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="323" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="323" width="16.8" height="17" fill="#d7af00"/>
+<rect x="361.2" y="323" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="378" y="323" width="8.4" height="17" fill="#d7af00"/>
+<rect x="520.8" y="323" width="8.4" height="17" fill="#d7af00"/>
+<rect x="537.6" y="323" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="323" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="323" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="323" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="613.2" y="323" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="722.4" y="323" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="323" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="323" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="340" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="340" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="361.2" y="340" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="470.4" y="340" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="554.4" y="340" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="340" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="340" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="340" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="680.4" y="340" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="340" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="340" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="340" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="235.2" y="357" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="310.8" y="357" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="357" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="357" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="352.8" y="357" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="357" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="520.8" y="357" width="8.4" height="17" fill="#d7af00"/>
+<rect x="537.6" y="357" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="357" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="357" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="357" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="655.2" y="357" width="8.4" height="17" fill="#d7af00"/>
+<rect x="663.6" y="357" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="357" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="357" width="8.4" height="17" fill="#d7af00"/>
+<rect x="789.6" y="357" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="823.2" y="357" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="235.2" y="374" width="16.8" height="17" fill="#5faf5f"/>
+<rect x="277.2" y="374" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="374" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="374" width="16.8" height="17" fill="#d7af00"/>
+<rect x="361.2" y="374" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="378" y="374" width="8.4" height="17" fill="#d7af00"/>
+<rect x="478.8" y="374" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="520.8" y="374" width="8.4" height="17" fill="#d7af00"/>
+<rect x="537.6" y="374" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="374" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="374" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="374" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="722.4" y="374" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="374" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="374" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="391" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="327.6" y="391" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="361.2" y="391" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="428.4" y="391" width="8.4" height="17" fill="#d7af00"/>
+<rect x="470.4" y="391" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="554.4" y="391" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="562.8" y="391" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="391" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="391" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="680.4" y="391" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="391" width="8.4" height="17" fill="#d7af00"/>
+<rect x="756" y="391" width="8.4" height="17" fill="#d7af00"/>
+<rect x="814.8" y="391" width="8.4" height="17" fill="#d7af00"/>
+<rect x="823.2" y="391" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="235.2" y="408" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="310.8" y="408" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="408" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="408" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="352.8" y="408" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="408" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="520.8" y="408" width="8.4" height="17" fill="#d7af00"/>
+<rect x="537.6" y="408" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="408" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="408" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="408" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="655.2" y="408" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="408" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="408" width="8.4" height="17" fill="#d7af00"/>
+<rect x="789.6" y="408" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="823.2" y="408" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="310.8" y="425" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="319.2" y="425" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="344.4" y="425" width="8.4" height="17" fill="#5faf5f"/>
+<rect x="352.8" y="425" width="8.4" height="17" fill="#d7af00"/>
+<rect x="361.2" y="425" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="386.4" y="425" width="8.4" height="17" fill="#d7af00"/>
+<rect x="520.8" y="425" width="8.4" height="17" fill="#d7af00"/>
+<rect x="537.6" y="425" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="562.8" y="425" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="571.2" y="425" width="8.4" height="17" fill="#d7af00"/>
+<rect x="579.6" y="425" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="588" y="425" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="655.2" y="425" width="8.4" height="17" fill="#5f87d7"/>
+<rect x="722.4" y="425" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="756" y="425" width="8.4" height="17" fill="#d7af00"/>
+<rect x="789.6" y="425" width="8.4" height="17" fill="#d75f5f"/>
+<rect x="823.2" y="425" width="8.4" height="17" fill="#5faf5f"/>
+<text x="0" y="13" textLength="58.8" fill="#1e1e1e" font-weight="bold" xml:space="preserve"> aln.fa</text>
+<text x="235.2" y="30" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">1</text>
+<text x="310.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">10</text>
+<text x="361.2" y="30" textLength="8.4" fill="#ffaf00" font-weight="bold" xml:space="preserve">▼</text>
+<text x="394.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">20</text>
+<text x="478.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">30</text>
+<text x="562.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">40</text>
+<text x="646.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">50</text>
+<text x="730.8" y="30" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">60</text>
+<text x="823.2" y="30" textLength="8.4" fill="#ffaf00" font-weight="bold" xml:space="preserve">▼</text>
+<text x="0" y="47" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> 1</text>
+<text x="25.2" y="47" textLength="117.6" fill="#d4d4d4" font-weight="bold" xml:space="preserve">Omicron_2021.5</text>
+<text x="142.8" y="47" textLength="697.2" fill="#d4d4d4" xml:space="preserve">           TGTGGTTATGCCGCTGGTCTTCACCCAAATCACACCAATTCGTTCCTTTTAAATTGACACCCACTAACTTTC</text>
+<text x="0" y="64" textLength="16.8" fill="#eeeeee" opacity="0.5" xml:space="preserve"> 2</text>
+<text x="16.8" y="64" textLength="126" fill="#eeeeee" xml:space="preserve"> Omicron_2021.1</text>
+<text x="235.2" y="64" textLength="109.2" fill="#eeeeee" xml:space="preserve">TGTGGTTATGCCG</text>
+<text x="344.4" y="64" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="64" textLength="210" fill="#eeeeee" xml:space="preserve">TGGTCTTCACCCAAATCACACCAAT</text>
+<text x="562.8" y="64" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="64" textLength="134.4" fill="#eeeeee" xml:space="preserve">CGTTCCTTTTAAATTG</text>
+<text x="705.6" y="64" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="714" y="64" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="722.4" y="64" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="64" textLength="25.2" fill="#eeeeee" xml:space="preserve">CCC</text>
+<text x="756" y="64" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="64" textLength="75.6" fill="#eeeeee" xml:space="preserve">CTAACTTTC</text>
+<text x="0" y="81" textLength="16.8" fill="#eeeeee" opacity="0.5" xml:space="preserve"> 3</text>
+<text x="16.8" y="81" textLength="126" fill="#eeeeee" xml:space="preserve"> Omicron_2021.4</text>
+<text x="235.2" y="81" textLength="84" fill="#eeeeee" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="81" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="81" textLength="16.8" fill="#eeeeee" xml:space="preserve">CG</text>
+<text x="344.4" y="81" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="81" textLength="210" fill="#eeeeee" xml:space="preserve">TGGTCTTCACCCAAATCACACCAAT</text>
+<text x="562.8" y="81" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="81" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="579.6" y="81" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="81" textLength="134.4" fill="#eeeeee" xml:space="preserve">TTCCTTTTAAATTGAC</text>
+<text x="722.4" y="81" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="81" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="739.2" y="81" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="747.6" y="81" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="756" y="81" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="81" textLength="75.6" fill="#eeeeee" xml:space="preserve">CTAACTTTC</text>
+<text x="0" y="98" textLength="16.8" fill="#eeeeee" opacity="0.5" xml:space="preserve"> 4</text>
+<text x="16.8" y="98" textLength="126" fill="#eeeeee" xml:space="preserve"> Omicron_2021.3</text>
+<text x="235.2" y="98" textLength="109.2" fill="#eeeeee" xml:space="preserve">TGTGGTTATGCCG</text>
+<text x="344.4" y="98" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="98" textLength="151.2" fill="#eeeeee" xml:space="preserve">TGGTCTTCACCCAAATCA</text>
+<text x="504" y="98" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="512.4" y="98" textLength="25.2" fill="#eeeeee" xml:space="preserve">ACC</text>
+<text x="537.6" y="98" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="98" textLength="16.8" fill="#eeeeee" xml:space="preserve">AT</text>
+<text x="562.8" y="98" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="98" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="579.6" y="98" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="98" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="596.4" y="98" textLength="126" fill="#eeeeee" xml:space="preserve">TCCTTTTAAATTGAC</text>
+<text x="722.4" y="98" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="98" textLength="25.2" fill="#eeeeee" xml:space="preserve">CCC</text>
+<text x="756" y="98" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="98" textLength="75.6" fill="#eeeeee" xml:space="preserve">CTAACTTTC</text>
+<text x="0" y="115" textLength="16.8" fill="#eeeeee" opacity="0.5" xml:space="preserve"> 5</text>
+<text x="16.8" y="115" textLength="126" fill="#eeeeee" xml:space="preserve"> Omicron_2021.2</text>
+<text x="235.2" y="115" textLength="84" fill="#eeeeee" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="115" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="115" textLength="16.8" fill="#eeeeee" xml:space="preserve">CG</text>
+<text x="344.4" y="115" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="115" textLength="58.8" fill="#eeeeee" xml:space="preserve">TGGTCTT</text>
+<text x="411.6" y="115" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="420" y="115" textLength="142.8" fill="#eeeeee" xml:space="preserve">ACCCAAATCACACCAAT</text>
+<text x="562.8" y="115" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="115" textLength="8.4" fill="#eeeeee" xml:space="preserve">C</text>
+<text x="579.6" y="115" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="115" textLength="67.2" fill="#eeeeee" xml:space="preserve">TTCCTTTT</text>
+<text x="655.2" y="115" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="663.6" y="115" textLength="58.8" fill="#eeeeee" xml:space="preserve">AATTGAC</text>
+<text x="722.4" y="115" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="115" textLength="25.2" fill="#eeeeee" xml:space="preserve">CCC</text>
+<text x="756" y="115" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="115" textLength="75.6" fill="#eeeeee" xml:space="preserve">CTAACTTTC</text>
+<text x="0" y="132" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> 6</text>
+<text x="16.8" y="132" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.6</text>
+<text x="235.2" y="132" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="132" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="132" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="336" y="132" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="344.4" y="132" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="132" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="132" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="132" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="132" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="132" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="487.2" y="132" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="495.6" y="132" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACACCAAT</text>
+<text x="562.8" y="132" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="132" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="132" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="132" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTA</text>
+<text x="663.6" y="132" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="672" y="132" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ATTGAC</text>
+<text x="722.4" y="132" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="132" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="747.6" y="132" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="756" y="132" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="132" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="132" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="132" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="149" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> 7</text>
+<text x="16.8" y="149" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.5</text>
+<text x="235.2" y="149" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="149" textLength="16.8" fill="#000000" xml:space="preserve">TT</text>
+<text x="336" y="149" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="344.4" y="149" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="149" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="149" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="149" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="149" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="149" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAAT</text>
+<text x="562.8" y="149" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="149" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="149" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="149" textLength="134.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTGAC</text>
+<text x="722.4" y="149" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="149" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="149" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="149" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="772.8" y="149" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TAACTT</text>
+<text x="823.2" y="149" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="149" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="166" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> 8</text>
+<text x="16.8" y="166" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.3</text>
+<text x="235.2" y="166" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="166" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="166" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="336" y="166" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="344.4" y="166" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="166" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="166" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="166" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="166" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="166" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="487.2" y="166" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="495.6" y="166" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACACCAAT</text>
+<text x="562.8" y="166" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="166" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="166" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="166" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TT</text>
+<text x="604.8" y="166" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="613.2" y="166" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTTTTA</text>
+<text x="663.6" y="166" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="672" y="166" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ATTGAC</text>
+<text x="722.4" y="166" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="166" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="747.6" y="166" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="756" y="166" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="166" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="166" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="166" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="183" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> 9</text>
+<text x="16.8" y="183" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.1</text>
+<text x="235.2" y="183" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="183" textLength="16.8" fill="#000000" xml:space="preserve">TT</text>
+<text x="336" y="183" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="344.4" y="183" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="183" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="183" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="183" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="183" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="183" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="487.2" y="183" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="495.6" y="183" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACACCAAT</text>
+<text x="562.8" y="183" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="571.2" y="183" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="183" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="183" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAAT</text>
+<text x="688.8" y="183" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="697.2" y="183" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GAC</text>
+<text x="722.4" y="183" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="183" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="183" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="183" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="183" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="183" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="200" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">10</text>
+<text x="16.8" y="200" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.4</text>
+<text x="235.2" y="200" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="200" textLength="16.8" fill="#000000" xml:space="preserve">TT</text>
+<text x="336" y="200" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="344.4" y="200" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="200" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="200" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="200" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="200" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="200" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="487.2" y="200" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="495.6" y="200" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACACCAAT</text>
+<text x="562.8" y="200" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="200" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="200" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="200" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTC</text>
+<text x="613.2" y="200" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="621.6" y="200" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTTTA</text>
+<text x="663.6" y="200" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="672" y="200" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ATTGA</text>
+<text x="714" y="200" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="722.4" y="200" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="200" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="747.6" y="200" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="756" y="200" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="200" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="200" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="200" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="217" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">11</text>
+<text x="16.8" y="217" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Gamma_2020.1</text>
+<text x="235.2" y="217" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="217" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="217" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="217" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="352.8" y="217" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="217" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="217" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="217" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="217" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAAT</text>
+<text x="562.8" y="217" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="217" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="217" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="217" textLength="126" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTGA</text>
+<text x="714" y="217" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="722.4" y="217" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="217" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="739.2" y="217" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="756" y="217" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="217" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAAC</text>
+<text x="806.4" y="217" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="814.8" y="217" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="823.2" y="217" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="217" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="0" y="234" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">12</text>
+<text x="16.8" y="234" textLength="100.8" fill="#d4d4d4" xml:space="preserve"> Beta_2020.4</text>
+<text x="235.2" y="234" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="234" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="234" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="234" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="234" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="234" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="234" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="234" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="234" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAAT</text>
+<text x="562.8" y="234" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="234" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="234" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="234" textLength="134.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTGAC</text>
+<text x="722.4" y="234" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="730.8" y="234" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="234" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="234" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="234" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="234" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="251" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">13</text>
+<text x="16.8" y="251" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Delta_2021.2</text>
+<text x="235.2" y="251" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="251" textLength="16.8" fill="#000000" xml:space="preserve">TT</text>
+<text x="336" y="251" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="344.4" y="251" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="251" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="251" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="251" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACC</text>
+<text x="445.2" y="251" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="453.6" y="251" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AA</text>
+<text x="470.4" y="251" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="251" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="487.2" y="251" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="495.6" y="251" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACACCAAT</text>
+<text x="562.8" y="251" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="571.2" y="251" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="579.6" y="251" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="251" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAAT</text>
+<text x="688.8" y="251" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="697.2" y="251" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GAC</text>
+<text x="722.4" y="251" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="251" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="251" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="251" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="772.8" y="251" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="781.2" y="251" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AACTT</text>
+<text x="823.2" y="251" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="251" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="268" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">14</text>
+<text x="16.8" y="268" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Gamma_2020.4</text>
+<text x="235.2" y="268" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="327.6" y="268" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="268" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="268" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="268" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GT</text>
+<text x="386.4" y="268" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="394.8" y="268" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCACCCAA</text>
+<text x="470.4" y="268" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="268" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCA</text>
+<text x="504" y="268" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="512.4" y="268" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACCAAT</text>
+<text x="562.8" y="268" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="268" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="268" textLength="126" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTGA</text>
+<text x="714" y="268" textLength="16.8" fill="#000000" xml:space="preserve">TT</text>
+<text x="730.8" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="739.2" y="268" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="756" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="268" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="772.8" y="268" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="781.2" y="268" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AA</text>
+<text x="798" y="268" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="806.4" y="268" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="814.8" y="268" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="823.2" y="268" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="268" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="285" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">15</text>
+<text x="16.8" y="285" textLength="100.8" fill="#d4d4d4" xml:space="preserve"> Beta_2020.3</text>
+<text x="235.2" y="285" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="285" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="285" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="285" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="285" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="285" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="285" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="285" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="285" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAAT</text>
+<text x="562.8" y="285" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="285" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="285" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="285" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTT</text>
+<text x="655.2" y="285" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="663.6" y="285" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AA</text>
+<text x="680.4" y="285" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="688.8" y="285" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGAC</text>
+<text x="722.4" y="285" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="730.8" y="285" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="285" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="285" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="285" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="285" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="302" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">16</text>
+<text x="16.8" y="302" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Gamma_2020.2</text>
+<text x="235.2" y="302" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="302" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="302" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="302" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="302" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="302" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="302" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GT</text>
+<text x="386.4" y="302" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="394.8" y="302" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCACCC</text>
+<text x="453.6" y="302" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="462" y="302" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">A</text>
+<text x="470.4" y="302" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="302" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCA</text>
+<text x="504" y="302" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="512.4" y="302" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACCAAT</text>
+<text x="562.8" y="302" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="302" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="302" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="302" textLength="117.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTG</text>
+<text x="705.6" y="302" textLength="25.2" fill="#000000" xml:space="preserve">TTT</text>
+<text x="730.8" y="302" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="739.2" y="302" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="756" y="302" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="302" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAAC</text>
+<text x="806.4" y="302" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="814.8" y="302" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="823.2" y="302" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="302" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="319" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">17</text>
+<text x="16.8" y="319" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Gamma_2020.3</text>
+<text x="235.2" y="319" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGT</text>
+<text x="260.4" y="319" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="268.8" y="319" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTTATG</text>
+<text x="319.2" y="319" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="319" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="319" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="352.8" y="319" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="361.2" y="319" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="319" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GT</text>
+<text x="386.4" y="319" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="394.8" y="319" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCACCCAA</text>
+<text x="470.4" y="319" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="319" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCA</text>
+<text x="504" y="319" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="512.4" y="319" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ACCAAT</text>
+<text x="562.8" y="319" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="319" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="319" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="319" textLength="117.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTG</text>
+<text x="705.6" y="319" textLength="25.2" fill="#000000" xml:space="preserve">TTT</text>
+<text x="730.8" y="319" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="739.2" y="319" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CC</text>
+<text x="756" y="319" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="319" textLength="42" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAAC</text>
+<text x="806.4" y="319" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="814.8" y="319" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">T</text>
+<text x="823.2" y="319" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="319" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="336" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">18</text>
+<text x="16.8" y="336" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Alpha_2019.2</text>
+<text x="235.2" y="336" textLength="16.8" fill="#000000" xml:space="preserve">AA</text>
+<text x="252" y="336" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGG</text>
+<text x="277.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="285.6" y="336" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TATG</text>
+<text x="319.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="336" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="336" textLength="16.8" fill="#000000" xml:space="preserve">GG</text>
+<text x="361.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="336" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="378" y="336" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="386.4" y="336" textLength="134.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTTCACCCAAATCACA</text>
+<text x="520.8" y="336" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="529.2" y="336" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="537.6" y="336" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="336" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AT</text>
+<text x="562.8" y="336" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="336" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="336" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTC</text>
+<text x="613.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="621.6" y="336" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTTTAAATTGAC</text>
+<text x="722.4" y="336" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="336" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="336" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="336" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="336" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="336" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="353" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">19</text>
+<text x="16.8" y="353" textLength="100.8" fill="#d4d4d4" xml:space="preserve"> Beta_2020.1</text>
+<text x="235.2" y="353" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="353" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="353" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="336" y="353" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GCT</text>
+<text x="361.2" y="353" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="353" textLength="100.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAA</text>
+<text x="470.4" y="353" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="353" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAA</text>
+<text x="554.4" y="353" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="562.8" y="353" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="353" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="353" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="353" textLength="92.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAA</text>
+<text x="680.4" y="353" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="688.8" y="353" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGAC</text>
+<text x="722.4" y="353" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="730.8" y="353" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="353" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="353" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="353" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="353" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="370" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">20</text>
+<text x="16.8" y="370" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Alpha_2019.1</text>
+<text x="235.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="243.6" y="370" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTGGTTAT</text>
+<text x="310.8" y="370" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="319.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="370" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="370" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="352.8" y="370" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="361.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="370" textLength="151.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAAATCACA</text>
+<text x="520.8" y="370" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="529.2" y="370" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="537.6" y="370" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="370" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AT</text>
+<text x="562.8" y="370" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="370" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="370" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTT</text>
+<text x="655.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="663.6" y="370" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="672" y="370" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">ATTGAC</text>
+<text x="722.4" y="370" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="370" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="370" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="370" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTA</text>
+<text x="789.6" y="370" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="798" y="370" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTT</text>
+<text x="823.2" y="370" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="370" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="387" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">21</text>
+<text x="16.8" y="387" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Alpha_2019.5</text>
+<text x="235.2" y="387" textLength="16.8" fill="#000000" xml:space="preserve">AA</text>
+<text x="252" y="387" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGG</text>
+<text x="277.2" y="387" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="285.6" y="387" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TATG</text>
+<text x="319.2" y="387" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="387" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="387" textLength="16.8" fill="#000000" xml:space="preserve">GG</text>
+<text x="361.2" y="387" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="387" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">G</text>
+<text x="378" y="387" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="386.4" y="387" textLength="92.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTTCACCCAAA</text>
+<text x="478.8" y="387" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="487.2" y="387" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CACA</text>
+<text x="520.8" y="387" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="529.2" y="387" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="537.6" y="387" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="387" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AT</text>
+<text x="562.8" y="387" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="387" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="387" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="387" textLength="134.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAATTGAC</text>
+<text x="722.4" y="387" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="387" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="387" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="387" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACTT</text>
+<text x="823.2" y="387" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="387" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="404" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">22</text>
+<text x="16.8" y="404" textLength="100.8" fill="#d4d4d4" xml:space="preserve"> Beta_2020.2</text>
+<text x="235.2" y="404" textLength="84" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTATG</text>
+<text x="319.2" y="404" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="404" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="336" y="404" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GCT</text>
+<text x="361.2" y="404" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="404" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCA</text>
+<text x="428.4" y="404" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="436.8" y="404" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCAA</text>
+<text x="470.4" y="404" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="478.8" y="404" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCACACCAA</text>
+<text x="554.4" y="404" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="562.8" y="404" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="404" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="404" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="404" textLength="92.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTTAAA</text>
+<text x="680.4" y="404" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="688.8" y="404" textLength="33.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGAC</text>
+<text x="722.4" y="404" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="730.8" y="404" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="404" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="404" textLength="50.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTAACT</text>
+<text x="814.8" y="404" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="823.2" y="404" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="404" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="421" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">23</text>
+<text x="16.8" y="421" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Alpha_2019.3</text>
+<text x="235.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="243.6" y="421" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTGGTTAT</text>
+<text x="310.8" y="421" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="319.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="421" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="421" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="352.8" y="421" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="361.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="421" textLength="151.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GTCTTCACCCAAATCACA</text>
+<text x="520.8" y="421" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="529.2" y="421" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="537.6" y="421" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="421" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AT</text>
+<text x="562.8" y="421" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="421" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="421" textLength="67.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCCTTTT</text>
+<text x="655.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="663.6" y="421" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AATTGAC</text>
+<text x="722.4" y="421" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="421" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="421" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="421" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTA</text>
+<text x="789.6" y="421" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="798" y="421" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTT</text>
+<text x="823.2" y="421" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="421" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="438" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">24</text>
+<text x="16.8" y="438" textLength="109.2" fill="#d4d4d4" xml:space="preserve"> Alpha_2019.4</text>
+<text x="235.2" y="438" textLength="75.6" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TGTGGTTAT</text>
+<text x="310.8" y="438" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="319.2" y="438" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="327.6" y="438" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CG</text>
+<text x="344.4" y="438" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="352.8" y="438" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="361.2" y="438" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="369.6" y="438" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">GT</text>
+<text x="386.4" y="438" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="394.8" y="438" textLength="126" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TTCACCCAAATCACA</text>
+<text x="520.8" y="438" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="529.2" y="438" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="537.6" y="438" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="546" y="438" textLength="16.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AT</text>
+<text x="562.8" y="438" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="571.2" y="438" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="579.6" y="438" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="588" y="438" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="596.4" y="438" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">TCCTTTT</text>
+<text x="655.2" y="438" textLength="8.4" fill="#000000" xml:space="preserve">C</text>
+<text x="663.6" y="438" textLength="58.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve">AATTGAC</text>
+<text x="722.4" y="438" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="730.8" y="438" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CCC</text>
+<text x="756" y="438" textLength="8.4" fill="#000000" xml:space="preserve">G</text>
+<text x="764.4" y="438" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTA</text>
+<text x="789.6" y="438" textLength="8.4" fill="#000000" xml:space="preserve">T</text>
+<text x="798" y="438" textLength="25.2" fill="#d4d4d4" opacity="0.5" xml:space="preserve">CTT</text>
+<text x="823.2" y="438" textLength="8.4" fill="#000000" xml:space="preserve">A</text>
+<text x="831.6" y="438" textLength="8.4" fill="#d4d4d4" opacity="0.5" xml:space="preserve">C</text>
+<text x="0" y="489" textLength="302.4" fill="#d4d4d4" xml:space="preserve">row 5/24 · col 16/900 · G · rows 2-5</text>
+<text x="571.2" y="489" textLength="268.8" fill="#d4d4d4" opacity="0.5" xml:space="preserve"> target Omicron_2021.5 · unsaved</text>
+</svg>

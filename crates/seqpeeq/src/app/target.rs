@@ -925,4 +925,64 @@ mod tests {
         press_keys(&mut app, "}");
         assert!(app.status.starts_with("difference"), "{}", app.status);
     }
+
+    /// Time everything a target brings on a large alignment, each step on
+    /// the thread it runs on in the app.
+    #[test]
+    #[ignore = "timing on a large alignment; run with SEQPEEQ_BIG=… cargo test --release -p seqpeeq -- --ignored target_timings --nocapture"]
+    fn target_timings_on_a_large_alignment() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use std::time::Instant;
+        let path = std::path::PathBuf::from(std::env::var("SEQPEEQ_BIG").expect("SEQPEEQ_BIG"));
+        fn time<T>(what: &str, step: impl FnOnce() -> T) -> T {
+            let started = Instant::now();
+            let out = step();
+            eprintln!("{what}: {:.4} s", started.elapsed().as_secs_f64());
+            out
+        }
+        /// Run what `what` left for the worker, then take it in.
+        fn finish(app: &mut App, what: &str) {
+            while let Some(request) = app.outbox.pop() {
+                let mut done = Vec::new();
+                time(&format!("{what}: on the worker"), || {
+                    crate::worker::perform(request, &mut |d| done.push(d))
+                });
+                time(&format!("{what}: taken in, interface"), || {
+                    done.into_iter().for_each(|d| app.handle_done(d));
+                    app.pump();
+                });
+            }
+        }
+        let mut terminal = Terminal::new(TestBackend::new(200, 60)).unwrap();
+        let mut frame = |app: &App, what: &str| {
+            time(&format!("{what}: frame, interface"), || {
+                terminal.draw(|frame| crate::ui::draw(frame, app)).unwrap();
+            })
+        };
+        let mut app = App::new(seqpeeq_core::Session::new(None));
+        app.resize(ratatui::layout::Size::new(200, 60));
+        app.enqueue(Command::Open { path, kind: None });
+        settle(&mut app);
+        let mut press = |app: &mut App, keys: &str, what: &str| {
+            time(&format!("{what}: key, interface"), || {
+                type_str(app, keys);
+                app.pump();
+            });
+            finish(app, what);
+            frame(app, what);
+            eprintln!("  -> {}", app.status);
+        };
+        press(&mut app, "jjjt", "t");
+        press(&mut app, "}", "next difference");
+        press(&mut app, "s", "sort to the target");
+        press(&mut app, "kkkjVjjjjjjjjj", "select 10 rows");
+        press(&mut app, "}", "next grouping site");
+        press(&mut app, "}", "the one after");
+        app.pump();
+        for level in 1..12 {
+            press(&mut app, "-", &format!("zoom level {level}"));
+        }
+        press(&mut app, "z", "full size");
+    }
 }

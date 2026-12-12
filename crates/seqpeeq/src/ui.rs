@@ -686,8 +686,7 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
     ("drag", "select"),
     ("right-click", "extend; pick name, col"),
     ("v", "select a block"),
-    ("V", "select rows"),
-    ("C", "select columns"),
+    ("V C", "select rows, columns"),
     ("Space", "pick a name, number"),
     ("Esc", "clear, stop typing"),
     ("d", "delete / gap"),
@@ -704,6 +703,8 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
     ("c", "cycle colors"),
     ("[ ]", "name width"),
     ("s", "sort"),
+    ("t", "compare to this one"),
+    ("} {", "next, prev group site"),
 ];
 
 const HELP_ALIGNMENT_COMMANDS: &str =
@@ -1688,7 +1689,7 @@ pub(crate) mod tests {
         (app, dir)
     }
 
-    fn keys(app: &mut App, text: &str) {
+    pub(super) fn keys(app: &mut App, text: &str) {
         for c in text.chars() {
             app.handle_event(&Event::Key(KeyEvent::new(
                 KeyCode::Char(c),
@@ -2414,8 +2415,9 @@ pub(crate) mod tests {
             "Home End",
             "right-click",
             "v │ select a block",
-            "V │ select rows",
-            "C │ select columns",
+            "V C │ select rows, columns",
+            "t │ compare to this one",
+            "} { │ next, prev group site",
             "Esc",
             "u U │ undo, redo",
             "R │ type over",

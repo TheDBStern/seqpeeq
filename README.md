@@ -18,6 +18,7 @@ It's for getting things done, not making figures
 - Extract or prune clades of a phylogeny
 - Edit and delete bases, rows, columns, and seq names of an MSA
 - Sort MSA rows by identity to the consensus
+- Compare an MSA to one sequence: color the differences, sort by identity to it, and jump to the SNPs and indels it shares with a group
 - Link a phylogeny to its MSA to jointly edit both and extract sequences associated with selected tips
 - Select and export regions of a BAM file in fasta, fastq, and BAM formats
 - Follow multi-mapped and split reads everywhere they align in a BAM
@@ -122,6 +123,11 @@ seqpeeq examples/aln.fa examples/tree.nwk
 ```
 
 ![The example alignment, shaded by the majority base, around a block of gaps](docs/screens/alignment.svg)
+
+To compare the alignment to one sequence, put the cursor on it and press `t`, then `s` to sort the others by identity
+to it. Select its relatives, and `}` goes to the sites that set them apart (`▼`):
+
+![The example alignment compared with one Omicron sequence, at a site that groups it with the others](docs/screens/alignment-target.svg)
 
 ![The example tree, linked to the alignment](docs/screens/tree.svg)
 
