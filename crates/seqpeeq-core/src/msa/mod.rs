@@ -1,5 +1,6 @@
 //! Alignments: a FASTA file read in place, under a layer of edits.
 
+pub(crate) mod compare;
 pub(crate) mod conservation;
 pub(crate) mod layer;
 pub mod name_match;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use regex::Regex;
 
+pub use compare::{Comparison, Differs, Mark, RowCount, Target};
 pub use conservation::Conservation;
 pub use name_match::{NameMatch, sequence_id};
 pub use overview::{SUMMARY_BYTES, Summary, Tally, summary_block};
