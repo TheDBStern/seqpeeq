@@ -4,7 +4,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{Alignment, Conservation, Target};
+use seqpeeq_core::{Alignment, Comparison, Conservation, Target};
 use unicode_width::UnicodeWidthChar;
 
 use crate::msa_view::{Cell, Colouring, MsaView, Pending, Shape};
@@ -265,6 +265,8 @@ pub struct Look<'a> {
     pub conserved: Option<&'a Conservation>,
     /// The sequence the others are compared with, if there is one.
     pub target: Option<&'a Target>,
+    /// How they compare, when that is known.
+    pub all: Option<&'a Comparison>,
 }
 
 /// Draw the alignment in `layout`, each band of it carrying on the columns

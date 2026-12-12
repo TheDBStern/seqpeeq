@@ -2,7 +2,7 @@
 //! over SSH and inside tmux where 24-bit colour often does not.
 
 use ratatui::style::{Color, Modifier, Style};
-use seqpeeq_core::{Alphabet, Tally};
+use seqpeeq_core::{Alphabet, Differs, Mark, Tally};
 
 /// Cells that carry their column's conserved residue.
 pub const SHADE: Style = Style::new().bg(Color::Indexed(24)).fg(Color::Indexed(255));
@@ -152,6 +152,23 @@ pub fn overview(tally: Tally, counted: bool) -> Style {
         UNCOUNTED
     };
     Style::new().bg(Color::Indexed(colour))
+}
+
+/// The ground of an overview in which only differences are coloured.
+pub const QUIET: u8 = 236;
+
+/// How an overview cell holding `mark` is drawn beside a target: in the
+/// colour of the residue that differs, however few do; otherwise grey, or
+/// without colour if it is more than half gaps. A selection shows only
+/// where nothing differs.
+pub fn mark(alphabet: Alphabet, mark: Mark, selected: bool) -> Style {
+    match mark.differs {
+        Differs::One(base) => difference(alphabet, base),
+        Differs::Several => Style::new().bg(Color::Indexed(SEVERAL)),
+        Differs::No if selected => SELECTED,
+        Differs::No if mark.is_gappy() => Style::new(),
+        Differs::No => Style::new().bg(Color::Indexed(QUIET)),
+    }
 }
 
 #[cfg(test)]

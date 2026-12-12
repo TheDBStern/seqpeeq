@@ -290,21 +290,16 @@ fn draw_tabs(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
     if let Some((alignment, view)) = app.alignment() {
         let layout = shown_layout(alignment, view, area);
+        let compared = app.compared();
+        let look = grid::Look {
+            colouring: app.colouring(),
+            conserved: app.conservation(),
+            target: compared.map(|compared| &*compared.target),
+            all: compared.and_then(|compared| compared.all.as_deref()),
+        };
         if view.zoom > 0 {
-            overview::draw_overview(
-                frame,
-                alignment,
-                view,
-                app.conservation(),
-                app.summary(),
-                area,
-            );
+            overview::draw_overview(frame, alignment, view, look, app.summary(), area);
         } else {
-            let look = grid::Look {
-                colouring: app.colouring(),
-                conserved: app.conservation(),
-                target: app.compared().map(|compared| &*compared.target),
-            };
             grid::draw_grid(frame, alignment, view, look, &layout);
         }
         // The terminal's own cursor marks the cursor cell.
@@ -1984,6 +1979,119 @@ pub(crate) mod tests {
         };
         assert_eq!([bold(0), bold(1), bold(2)], [false, true, false]);
         assert_eq!(info_text(&app).1, "target t");
+    }
+
+    /// The target and a relative with one T for a G, in column 301 of 600.
+    fn one_snp() -> String {
+        let row = "ACGT".repeat(150);
+        let mut other = row.clone();
+        other.replace_range(302..303, "T");
+        format!(">t\n{row}\n>r\n{other}\n")
+    }
+
+    /// The overview's background at a line and cell, and the text of a line.
+    fn overview_cell(app: &App, line: u16, cell: u16) -> Color {
+        let layout = overview_layout(app);
+        let terminal = render(app, 80, 12);
+        terminal.backend().buffer()[(layout.cells.x + cell, layout.cells.y + line)].bg
+    }
+
+    fn overview_line(app: &App, line: u16) -> String {
+        let layout = overview_layout(app);
+        rows(&render(app, 80, 12))[(layout.cells.y + line) as usize].clone()
+    }
+
+    #[test]
+    fn one_difference_marks_a_cell_however_wide() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let per_cell = app.alignment().unwrap().1.scale.cols;
+        assert_eq!(per_cell, 16);
+        let at = (302 / per_cell) as u16;
+        assert_eq!(overview_cell(&app, 1, at), Color::Indexed(167));
+        for (line, cell) in [(1, at - 1), (1, at + 1), (0, at)] {
+            assert_eq!(overview_cell(&app, line, cell), Color::Indexed(236));
+        }
+        let line = overview_line(&app, 1);
+        assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["2", "r", "1"]);
+    }
+
+    #[test]
+    fn the_targets_own_line_has_no_number() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let line = overview_line(&app, 0);
+        assert_eq!(line.trim_end(), "1 t", "{line}");
+    }
+
+    #[test]
+    fn several_bases_in_a_cell_are_purple() {
+        let mut text = one_snp();
+        // Right after the T, an A for the target's T.
+        let at = text.rfind("ACTT").unwrap();
+        text.replace_range(at + 3..at + 4, "A");
+        let (mut app, _dir) = with_text(&text);
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert_eq!(
+            overview_cell(&app, 1, 302 / 16),
+            Color::Indexed(palette::SEVERAL)
+        );
+    }
+
+    #[test]
+    fn a_line_of_several_sequences_shows_the_most_differences() {
+        let (mut app, _dir) = with_text(&tall());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert!(app.alignment().unwrap().1.scale.rows > 1);
+        // n7 is all T: 15 of its 20 bases differ.
+        let line = overview_line(&app, 0);
+        assert!(line.contains("n0 +7"), "{line}");
+        assert!(line.trim_end().ends_with("  15"), "{line}");
+        assert_eq!(overview_cell(&app, 0, 0), Color::Indexed(167));
+        assert_eq!(overview_cell(&app, 1, 0), Color::Indexed(236));
+        assert!(overview_line(&app, 1).trim_end().ends_with("   0"));
+    }
+
+    #[test]
+    fn the_overview_waits_for_the_comparison() {
+        let (mut app, _dir) = with_text(&one_snp());
+        app.inline_cells = 0;
+        keys(&mut app, "tz");
+        app.pump();
+        assert!(overview_line(&app, 1).contains('…'));
+        // One sequence a line can be marked without it.
+        assert_eq!(overview_cell(&app, 1, 302 / 16), Color::Indexed(167));
+        assert!(
+            !app.outbox
+                .iter()
+                .any(|r| matches!(r, crate::app::Request::Conserve { .. })),
+            "no count of columns is needed"
+        );
+    }
+
+    #[test]
+    fn other_colors_keep_the_overview_as_it_was() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tzc");
+        settle(&mut app);
+        assert_eq!(
+            overview_cell(&app, 1, 302 / 16),
+            Color::Indexed(palette::RAMP[4])
+        );
+        assert!(overview_line(&app, 1).contains("99%"));
+    }
+
+    #[test]
+    fn marks_keep_their_color_when_selected() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tzjV");
+        settle(&mut app);
+        assert_eq!(overview_cell(&app, 1, 302 / 16), Color::Indexed(167));
+        assert_eq!(overview_cell(&app, 1, 0), Color::Indexed(240));
     }
 
     #[test]

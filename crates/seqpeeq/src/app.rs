@@ -540,13 +540,16 @@ impl App {
     /// state it is in, while its lines hold several sequences. It waits for
     /// a count of exactly that state.
     fn refresh_summary(&mut self) {
+        // Differences from a target are drawn from the comparison instead.
+        let wanted = self.colouring() != Colouring::Differences;
         let current = self
             .session
             .datasets()
             .get(self.active)
             .and_then(|dataset| {
                 let (alignment, view) = (dataset.msa()?, self.views.get(&dataset.id)?);
-                (view.zoom > 0
+                (wanted
+                    && view.zoom > 0
                     && alignment.is_aligned()
                     && summary_block(alignment.rows(), alignment.cols()).is_some())
                 .then_some((dataset.id, alignment.revision()))
@@ -567,7 +570,7 @@ impl App {
         // cell of many columns, read straight from the file costs the
         // whole row on every frame.
         let too_many = summary_block(alignment.rows(), alignment.cols()).is_none();
-        if view.zoom == 0 || !alignment.is_aligned() || too_many {
+        if !wanted || view.zoom == 0 || !alignment.is_aligned() || too_many {
             return;
         }
         let (id, revision) = (dataset.id, alignment.revision());
