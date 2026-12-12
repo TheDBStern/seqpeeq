@@ -368,6 +368,9 @@ pub struct MsaView {
     pub colouring: Colouring,
     /// The target, if one was chosen. It may have been deleted since.
     pub target: Option<Chosen>,
+    /// The first column of the site last gone to. Cells of the overview
+    /// hold several, so the cursor alone does not say which it was.
+    pub site: Option<usize>,
     /// The run being selected, if one has been started. Moving the cursor
     /// extends it.
     pub select: Option<Select>,
@@ -402,6 +405,7 @@ impl MsaView {
             name_width: 24,
             colouring: Colouring::Conserved,
             target: None,
+            site: None,
             select: None,
             picked: None,
             typed: None,
@@ -653,6 +657,23 @@ impl MsaView {
         };
         self.top = middle(self.cursor.row, screen.rows, aln.rows, self.scale.rows);
         self.left = middle(self.cursor.col, screen.cols, aln.cols, self.scale.cols);
+    }
+
+    /// The site last gone to, while it is in the cursor's cell.
+    pub fn site_under_cursor(&self) -> Option<usize> {
+        let cell = self.cursor.col..self.cursor.col + self.scale.cols;
+        self.site.filter(|site| cell.contains(site))
+    }
+
+    /// Put the cursor's column in the middle of a screen of `screen` lines
+    /// and cells, if it is not on it. The rows stay where they are.
+    pub fn show_col(&mut self, aln: Shape, screen: Shape) {
+        let shown = self.left..self.left + screen.cols * self.scale.cols;
+        if !shown.contains(&self.cursor.col) {
+            let top = self.top;
+            self.centre(screen, aln);
+            self.top = top;
+        }
     }
 
     /// Pull the cursor and the screen back inside an alignment that may

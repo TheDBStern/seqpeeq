@@ -76,6 +76,7 @@ pub fn draw_overview(
     let buffer = frame.buffer_mut();
     let dim = Style::new().add_modifier(Modifier::DIM);
 
+    look.mark_sites(buffer, ruler, view.left, per_cell);
     // The real column of the first cell on screen and of every tenth,
     // each left out where it would run into the one before or off the edge.
     let mut free_from = ruler.x;
@@ -87,7 +88,11 @@ pub fn draw_overview(
         let x = ruler.x + offset;
         if offset % 10 == 0 {
             let label = (col + 1).to_string();
-            if x >= free_from && x + label.len() as u16 <= ruler.right() {
+            let width = label.len() as u16;
+            if x >= free_from
+                && x + width <= ruler.right()
+                && !look.is_site(view.left, offset, width, per_cell)
+            {
                 buffer.set_string(x, ruler.y, &label, dim);
                 free_from = x + label.len() as u16 + 1;
             }
@@ -288,6 +293,7 @@ mod tests {
             conserved: Some(&conserved),
             target: None,
             all: None,
+            sites: &[],
         };
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
         for (zoom, scale) in levels.iter().enumerate().skip(1) {

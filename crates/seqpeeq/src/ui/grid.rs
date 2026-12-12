@@ -2,9 +2,10 @@
 //! and drawing it.
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{Alignment, Comparison, Conservation, Target};
+use seqpeeq_core::{Alignment, Comparison, Conservation, Site, Target};
 use unicode_width::UnicodeWidthChar;
 
 use crate::msa_view::{Cell, Colouring, MsaView, Pending, Shape};
@@ -267,6 +268,40 @@ pub struct Look<'a> {
     pub target: Option<&'a Target>,
     /// How they compare, when that is known.
     pub all: Option<&'a Comparison>,
+    /// The grouping sites, to mark on the ruler, ascending.
+    pub sites: &'a [Site],
+}
+
+/// What stands over the columns of a grouping site.
+const SITE: &str = "▼";
+
+impl Look<'_> {
+    /// Mark the cells of `ruler` that hold part of a grouping site, the
+    /// first of them starting at column `left` and each `per_cell` wide.
+    pub(super) fn mark_sites(
+        &self,
+        buffer: &mut Buffer,
+        ruler: Rect,
+        left: usize,
+        per_cell: usize,
+    ) {
+        for offset in 0..ruler.width {
+            if self.is_site(left, offset, 1, per_cell) {
+                buffer.set_string(ruler.x + offset, ruler.y, SITE, palette::SITE);
+            }
+        }
+    }
+
+    /// Whether any of `width` cells of a ruler, from the one at `offset`,
+    /// holds part of a grouping site: a number there would be cut by it.
+    pub(super) fn is_site(&self, left: usize, offset: u16, width: u16, per_cell: usize) -> bool {
+        let from = left + offset as usize * per_cell;
+        let to = from + width as usize * per_cell;
+        let next = self.sites.partition_point(|site| site.cols.end <= from);
+        self.sites
+            .get(next)
+            .is_some_and(|site| site.cols.start < to)
+    }
 }
 
 /// Draw the alignment in `layout`, each band of it carrying on the columns
@@ -318,6 +353,7 @@ fn draw_band(
         .as_ref()
         .is_some_and(|region| region.rows.is_none());
 
+    look.mark_sites(buffer, ruler, left, 1);
     // Column numbers: at column 1 and every tenth, each starting on its own
     // column, left out where it would run into the next or off the edge.
     let mut free_from = ruler.x;
@@ -330,7 +366,9 @@ fn draw_band(
         let number = col + 1;
         if number == 1 || number.is_multiple_of(10) {
             let label = number.to_string();
-            if x >= free_from && x + label.len() as u16 <= ruler.right() {
+            let width = label.len() as u16;
+            if x >= free_from && x + width <= ruler.right() && !look.is_site(left, offset, width, 1)
+            {
                 buffer.set_string(x, ruler.y, &label, dim);
                 free_from = x + label.len() as u16 + 1;
             }

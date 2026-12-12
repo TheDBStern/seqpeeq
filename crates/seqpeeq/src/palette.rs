@@ -10,6 +10,11 @@ pub const SHADE: Style = Style::new().bg(Color::Indexed(24)).fg(Color::Indexed(2
 /// A stretch of reference marked with `v` or a drag on the ruler.
 pub const STRETCH: Style = Style::new().bg(Color::Indexed(23)).fg(Color::Indexed(255));
 
+/// The mark over a grouping site.
+pub const SITE: Style = Style::new()
+    .fg(Color::Indexed(214))
+    .add_modifier(Modifier::BOLD);
+
 /// Selected cells, names and ruler columns.
 /// A tip a search matched, or a collapsed clade holding one.
 pub const MATCH: Style = Style::new()

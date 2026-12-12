@@ -11,8 +11,8 @@ use ratatui::layout::Size;
 use seqpeeq_core::bam::{BamDoc, BamSource, Coverage, Direction, Read, Stretch};
 use seqpeeq_core::{
     Alignment, Command, Comparison, Conservation, Dataset, Error, Finished, HelpPage, Job, MsaCmd,
-    NodeId, NodeSel, Progress, Ranges, Session, SortKey, Started, Summary, Target, TreeCmd,
-    TreeDoc, View, help_request, summary_block,
+    NodeId, NodeSel, Progress, Ranges, Session, Site, Started, Summary, Target, TreeCmd, TreeDoc,
+    View, help_request, summary_block,
 };
 
 use crate::bam_view::{BamView, Loaded, Want};
@@ -26,7 +26,7 @@ use crate::ui;
 use crate::ui::grid::{self, Hit};
 use crate::zoom::{self, Scale};
 
-use target::Compared;
+use target::{Compared, Grouping};
 
 mod axis;
 pub(crate) mod bam;
@@ -255,6 +255,17 @@ pub enum Request {
         target: Arc<Target>,
         progress: Arc<Progress>,
     },
+    /// Find the sites that set the target and some rows apart.
+    Group {
+        /// The [`Dataset::id`] of the alignment.
+        dataset: u64,
+        view: View,
+        target: Arc<Target>,
+        /// Every row compared with it.
+        all: Arc<Comparison>,
+        group: Ranges,
+        progress: Arc<Progress>,
+    },
     /// Read the depth, and perhaps the reads, of one stretch of a BAM.
     Window {
         dataset: u64,
@@ -308,6 +319,7 @@ impl Request {
             Request::Conserve { progress, .. }
             | Request::Summarise { progress, .. }
             | Request::Compare { progress, .. }
+            | Request::Group { progress, .. }
             | Request::Window { progress, .. }
             | Request::Pass { progress, .. }
             | Request::Gather { progress, .. }
@@ -334,6 +346,13 @@ pub enum Done {
     Comparison {
         dataset: u64,
         result: Option<Comparison>,
+    },
+    /// The sites that set a group apart; `None` if it was cancelled.
+    Group {
+        dataset: u64,
+        result: Option<Vec<Site>>,
+        /// The search's own progress, which tells it from a later one.
+        progress: Arc<Progress>,
     },
     /// A window of a BAM, read for the view whose generation it names.
     Window {
@@ -433,6 +452,8 @@ pub struct App {
     /// The comparison running in the background: the dataset, the
     /// revision, and its progress.
     pub comparing: Option<(u64, u64, Arc<Progress>)>,
+    /// The search for grouping sites running in the background.
+    pub grouping: Option<Grouping>,
     /// Where the user is in each open BAM, by [`Dataset::id`].
     pub bams: HashMap<u64, BamView>,
     /// Each contig's coverage, by dataset and contig: whole once its pass
@@ -492,6 +513,7 @@ impl App {
             summarising: None,
             compared: HashMap::new(),
             comparing: None,
+            grouping: None,
             bams: HashMap::new(),
             passes: HashMap::new(),
             passing: None,
@@ -532,6 +554,7 @@ impl App {
         }
         // First: without a target other colors are drawn, which need counts.
         self.refresh_comparison();
+        self.refresh_sites();
         self.refresh_conservation();
         self.refresh_summary();
     }
@@ -740,6 +763,10 @@ impl App {
         if zoom == view.zoom {
             return;
         }
+        // Zooming in on a cell that holds the site last gone to is to see it.
+        let site = view
+            .site_under_cursor()
+            .filter(|_| !zooming_out || zoom == 0);
         if let Some(view) = self.view_mut() {
             view.zoom = zoom;
         }
@@ -748,6 +775,9 @@ impl App {
             return;
         };
         if let Some(view) = self.view_mut() {
+            if site.is_some() {
+                view.move_to(None, site, aln);
+            }
             view.centre(screen, aln);
         }
     }
@@ -762,6 +792,9 @@ impl App {
             .flatten()
         {
             progress.cancel();
+        }
+        if let Some(grouping) = &self.grouping {
+            grouping.progress.cancel();
         }
         if let Some((_, _, progress)) = &self.passing {
             progress.cancel();
@@ -832,6 +865,11 @@ impl App {
                 }
             }
             Done::Comparison { dataset, result } => self.comparison_done(dataset, result),
+            Done::Group {
+                dataset,
+                result,
+                progress,
+            } => self.group_done(dataset, result, &progress),
             Done::Window {
                 dataset,
                 generation,
@@ -1086,6 +1124,7 @@ impl App {
         self.conserved.retain(|id, _| open.contains(id));
         self.summaries.retain(|id, _| open.contains(id));
         self.compared.retain(|id, _| open.contains(id));
+        self.stop_grouping(|grouping| !open.contains(&grouping.dataset()));
         for job in [
             &mut self.counting,
             &mut self.summarising,
@@ -1107,6 +1146,7 @@ impl App {
             || self.counting.is_some()
             || self.summarising.is_some()
             || self.comparing.is_some()
+            || self.grouping.is_some()
             || self.passing.is_some()
             || self.reading.is_some()
             || self.jumping.is_some()
@@ -1889,13 +1929,14 @@ impl App {
             KeyCode::Char('U') => return self.act(Command::Redo),
             KeyCode::Char('W') => return self.cycle_wrap(),
             KeyCode::Char('t') => return self.toggle_target(),
+            KeyCode::Char('}') => return self.site_step(true),
+            KeyCode::Char('{') => return self.site_step(false),
             KeyCode::Char('c') => return self.cycle_colouring(),
             KeyCode::Char('s') => {
-                return self.act(Command::Msa(MsaCmd::Sort {
-                    by: SortKey::Identity,
-                    to: None,
-                    to_row: None,
-                }));
+                if let Some(sort) = self.sort_command() {
+                    self.act(Command::Msa(sort));
+                }
+                return;
             }
             KeyCode::Char('r') => {
                 let Some((alignment, view)) = self.alignment() else {
