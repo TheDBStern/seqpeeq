@@ -27,6 +27,9 @@ pub struct Sites {
     /// column where a sequence differs from the target.
     pub group: Option<Ranges>,
     pub list: Vec<Site>,
+    /// Whether the site last gone to is one of these, and not of a list
+    /// found before the target, the group or the alignment changed.
+    visited: bool,
 }
 
 /// A search for grouping sites running in the background.
@@ -277,6 +280,7 @@ impl App {
         let found = list.map(|list| Sites {
             group: group.clone(),
             list,
+            visited: false,
         });
         let is_found = found.is_some();
         if let Some(compared) = self.compared.get_mut(&id) {
@@ -324,6 +328,7 @@ impl App {
             compared.sites = Some(Sites {
                 group: Some(group),
                 list,
+                visited: false,
             });
         }
     }
@@ -353,7 +358,7 @@ impl App {
         };
         // Zoomed out, a cell can hold several sites: step from the one last
         // gone to while the cursor is on its cell.
-        let visited = view.site_under_cursor();
+        let visited = view.site_under_cursor().filter(|_| sites.visited);
         let from = visited.unwrap_or(view.cursor.col);
         let before = sites.list.partition_point(|site| site.cols.start < from);
         let index = if forward {
@@ -373,6 +378,13 @@ impl App {
             view.move_to(None, Some(col), aln);
             view.site = Some(col);
             view.show_col(aln, screen);
+        }
+        let id = self.session.datasets()[self.active].id;
+        if let Some(Compared {
+            sites: Some(sites), ..
+        }) = self.compared.get_mut(&id)
+        {
+            sites.visited = true;
         }
         self.reveal();
     }
@@ -837,6 +849,35 @@ mod tests {
         // Once the cursor has moved away, zooming in goes where it is.
         press_keys(&mut app, "hz");
         assert!(view(&app).cursor.col < 300);
+    }
+
+    #[test]
+    fn zoomed_out_a_new_list_of_sites_is_stepped_through_from_the_cell() {
+        // Row c alone also differs at 401, which is a difference but no
+        // grouping site.
+        let mut text = wide();
+        let c = text.rfind(">c\n").unwrap() + 3;
+        text.replace_range(c + 400..c + 401, "G");
+        // The selection goes, or row a becomes the target.
+        for change in [" ", " jt"] {
+            let (mut app, _dir) = with_text(&text);
+            press_keys(&mut app, "tj z}}");
+            assert!(app.status.contains("2 of 2 · column 303:"));
+            press_keys(&mut app, change);
+            press_keys(&mut app, "}");
+            assert!(
+                app.status.starts_with("difference 1 of 3 · column 301:"),
+                "{change:?}: {}",
+                app.status
+            );
+        }
+    }
+
+    #[test]
+    fn zooming_in_lands_on_the_site_after_the_selection_is_gone() {
+        let (mut app, _dir) = with_text(&wide());
+        press_keys(&mut app, "tj z}} z");
+        assert_eq!((view(&app).zoom, col(&app)), (0, 303));
     }
 
     #[test]
