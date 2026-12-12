@@ -175,8 +175,9 @@ Zoomed out, each read bar is ticked where that read differs from the reference:
 The status line gives the mismatch rate and the insertions and deletions per kb over the reads in view.
 
 On deep BAMs, when the stretch read for a view holds more than 100,000 reads, an even sample of them is drawn and the
-status line says `sampled N% of reads`. The coverage bars still count every read; the variant colors, allele counts
-and mismatch rate then come from the sample.
+status line says `sampled N% of reads`. The coverage bars still count every read; the variant colors and mismatch rate
+then come from the sample. The allele counts are scaled up to every read, so the depth matches the coverage bar, and are
+marked as estimates: `C ~6,000 (30%) · A ~14,000 · … · depth ~20,000`.
 
 **Click the coverage row** to see the allele counts at the highest-frequency variant in that column (or at the cursor base,
 a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · depth 30`. `h` and `l` move it

@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::bam::{Contig, Coverage, Edit, Piece, Read, Tally, grouped};
+use seqpeeq_core::bam::{Contig, Coverage, Edit, Piece, Read, Tally, Window, grouped};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Mode};
@@ -676,8 +676,32 @@ fn tally_of(view: &BamView, length: u64) -> Option<&Tally> {
     reads_loaded(view, length)?.tally.as_ref()
 }
 
+/// When the reads in view are a sample of them, how many reads each read
+/// kept stands for at `pos`: every read's depth over the sample's, in the
+/// depth bin holding `pos`, or over the whole window where the sample has
+/// no aligned base in that bin.
+fn sample_scale(window: &Window, tally: &Tally, pos: u64) -> Option<f64> {
+    if !window.sampled {
+        return None;
+    }
+    let overall = window.count as f64 / window.reads.as_ref()?.len().max(1) as f64;
+    let local = || {
+        let i = pos.checked_sub(window.region.start)? / window.bin;
+        let a = window.region.start + i * window.bin;
+        let b = (a + window.bin - 1).min(window.region.end);
+        let all = f64::from(*window.depth.get(i as usize)?) * (b - a + 1) as f64;
+        let kept: u64 = (a..=b)
+            .filter_map(|p| tally.counts(p))
+            .map(|c| u64::from(c.aligned))
+            .sum();
+        (kept > 0).then(|| all / kept as f64)
+    };
+    Some(local().unwrap_or(overall))
+}
+
 /// The details line in readout mode: the allele counts at the strongest
-/// position in the cursor's column (at the cursor, a base a column).
+/// position in the cursor's column (at the cursor, a base a column). From
+/// a sample, the counts are estimates for every read, marked `~`.
 pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     let Some(loaded) = reads_loaded(view, contig.length) else {
         return "allele counts appear once the reads are read".to_string();
@@ -700,6 +724,11 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         return format!("{here}  no reads here");
     };
     let depth = counts.depth();
+    let scale = sample_scale(&loaded.window, tally, pos);
+    let n = |n: u32| match scale {
+        Some(scale) if n > 0 => format!("~{}", grouped((f64::from(n) * scale).round() as u64)),
+        _ => n.to_string(),
+    };
     let pct = |n: u32| {
         if n > 0 {
             format!(" ({:.0}%)", f64::from(n) * 100.0 / f64::from(depth))
@@ -719,11 +748,11 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     alleles.sort_by_key(|&(_, n, _)| std::cmp::Reverse(n));
     let alleles: Vec<String> = alleles
         .iter()
-        .map(|&(base, n, reference)| {
+        .map(|&(base, count, reference)| {
             if reference {
-                format!("{base} {n}")
+                format!("{base} {}", n(count))
             } else {
-                format!("{base} {n}{}", pct(n))
+                format!("{base} {}{}", n(count), pct(count))
             }
         })
         .collect();
@@ -734,12 +763,13 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         String::new()
     };
     format!(
-        "{here}  ref {reference}   {} · del {}{} · ins {}{} · depth {depth}{more}",
+        "{here}  ref {reference}   {} · del {}{} · ins {}{} · depth {}{more}",
         alleles.join(" · "),
-        counts.deleted,
+        n(counts.deleted),
         pct(counts.deleted),
-        counts.inserted,
+        n(counts.inserted),
         pct(counts.inserted),
+        n(depth),
     )
 }
 
@@ -1455,6 +1485,37 @@ mod tests {
         let text = readout_at(&mut app, 11);
         assert!(text.starts_with("c:20  "), "{text}");
         assert!(text.ends_with("depth 30   (+1 more in column)"), "{text}");
+    }
+
+    /// Make the loaded window a sample: the depth track says each read
+    /// kept stands for `times` reads.
+    fn sampled_times(app: &mut App, times: f32) {
+        let id = id(app);
+        let window = &mut app
+            .bams
+            .get_mut(&id)
+            .unwrap()
+            .loaded
+            .as_mut()
+            .unwrap()
+            .window;
+        window.sampled = true;
+        window.count = window.reads.as_ref().unwrap().len() * times as usize;
+        window.depth.iter_mut().for_each(|d| *d *= times);
+    }
+
+    #[test]
+    fn a_sampled_readout_estimates_every_read() {
+        let expected = "c:20  ref A   C ~290 (97%) · A ~10 · del 0 · ins 0 · depth ~300";
+        let (mut app, _dir) = readout_app(29, 0);
+        base_level_at(&mut app, 1);
+        sampled_times(&mut app, 10.0);
+        assert_eq!(readout_at(&mut app, 20), expected);
+
+        let (mut app, _dir) = readout_app(29, 0);
+        zoomed_at(&mut app, 1, 10);
+        sampled_times(&mut app, 10.0);
+        assert_eq!(readout_at(&mut app, 11), expected);
     }
 
     #[test]
