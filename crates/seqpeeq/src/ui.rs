@@ -386,11 +386,14 @@ pub fn info_text(app: &App) -> (String, String) {
         let depth = bam::depth_text(view, contig.length)
             .map(|d| format!("  {d}"))
             .unwrap_or_default();
+        let sampled = bam::sampled_text(view, contig.length)
+            .map(|s| format!("  ·  {s}"))
+            .unwrap_or_default();
         let differs = bam::variant_summary_text(view, contig.length)
             .map(|s| format!("  ·  {s}"))
             .unwrap_or_default();
         left = format!(
-            "{}:{}{depth}  column = {} bp{differs}",
+            "{}:{}{depth}  column = {} bp{sampled}{differs}",
             contig.name, view.cursor, view.per_col
         );
         if !view.over.is_empty() {

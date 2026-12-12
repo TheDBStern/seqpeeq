@@ -2,6 +2,7 @@
 
 use crate::Result;
 use crate::bam::read::{blocks, counted};
+use crate::bam::sample::{Sampler, read_hash};
 use crate::bam::{BamSource, Read, Region};
 use crate::progress::Progress;
 
@@ -14,16 +15,38 @@ pub struct Window {
     pub bin: u64,
     /// Mean depth of counted reads' aligned bases in each bin.
     pub depth: Vec<f32>,
-    /// Every mapped read overlapping, in file order; `None` when not asked
-    /// for or when there were more than the limit.
+    /// The mapped reads overlapping, in file order: every one, or with
+    /// `weights`, an even sample of about the limit. `None` when not asked
+    /// for.
     pub reads: Option<Vec<Read>>,
     /// The mapped reads overlapping the region.
     pub count: usize,
+    /// When `reads` leaves some out, how many reads each one stands for,
+    /// read by read.
+    pub weights: Option<Vec<f32>>,
+}
+
+impl Window {
+    /// Whether `reads` leaves some of the reads out.
+    pub fn sampled(&self) -> bool {
+        self.weights.is_some()
+    }
+}
+
+/// How to sample a window's reads: keep every one while there are no
+/// more than `limit`, else an even sample spread as for a stretch `span`
+/// bases wide. A stretch cut short at a contig's end samples as the whole
+/// one it stands for when `span` is that one's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sample {
+    pub limit: usize,
+    pub span: u64,
 }
 
 impl BamSource {
-    /// Read `region` once: depth in bins of `bin` bases, and its reads
-    /// when `limit` is given and there are no more than that.
+    /// Read `region` once: depth in bins of `bin` bases, and when `limit`
+    /// is given its reads: all of them when there are no more than that,
+    /// else an even sample of about that many.
     pub fn window(
         &self,
         region: &Region,
@@ -31,11 +54,24 @@ impl BamSource {
         limit: Option<usize>,
         progress: &Progress,
     ) -> Result<Window> {
+        let span = region.end.saturating_sub(region.start) + 1;
+        let sample = limit.map(|limit| Sample { limit, span });
+        self.window_with(region, bin, sample, progress)
+    }
+
+    /// [`BamSource::window`], its reads sampled as `sample` says.
+    pub fn window_with(
+        &self,
+        region: &Region,
+        bin: u64,
+        sample: Option<Sample>,
+        progress: &Progress,
+    ) -> Result<Window> {
         let bin = bin.max(1);
         let width = region.end.saturating_sub(region.start) + 1;
         let bins = width.div_ceil(bin) as usize;
         let mut sums = vec![0u64; bins];
-        let mut reads = limit.map(|_| Vec::new());
+        let mut sampler = sample.map(|s| Sampler::new(s.span, s.limit));
         let mut count = 0;
         let mut reached = region.start;
         progress.set_total(width);
@@ -61,12 +97,14 @@ impl BamSource {
                     reached = start.min(region.end);
                 }
             }
-            if let (Some(kept), Some(limit)) = (&mut reads, limit) {
-                if count > limit {
-                    reads = None;
-                } else {
-                    kept.push(self.read(record)?);
-                }
+            if let Some(sampler) = &mut sampler {
+                let start = record
+                    .alignment_start()
+                    .transpose()?
+                    .map_or(0, |p| p.get() as u64);
+                let name: &[u8] = record.name().map_or(b"", |n| n);
+                let hash = read_hash(name, record.flags().bits(), start);
+                sampler.offer(start, hash, || self.read(record))?;
             }
             Ok(true)
         })?;
@@ -83,12 +121,17 @@ impl BamSource {
                 s as f32 / (b - a + 1) as f32
             })
             .collect();
+        let (reads, weights) = match sampler.map(Sampler::finish) {
+            Some((reads, weights)) => (Some(reads), weights),
+            None => (None, None),
+        };
         Ok(Window {
             region: *region,
             bin,
             depth,
             reads,
             count,
+            weights,
         })
     }
 }

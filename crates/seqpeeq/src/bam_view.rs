@@ -327,7 +327,8 @@ impl ContigList {
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub window: Window,
-    /// Whether reads were asked for (they are `None` past the limit).
+    /// Whether reads were asked for; they may be a sample (see
+    /// `window.sampled()`).
     pub asked_reads: bool,
     /// The reference across the window's region, when one is attached and
     /// reads were read. `None` too when the reference lacks the contig.
@@ -801,6 +802,12 @@ impl BamView {
         Some((region, self.per_col, reads))
     }
 
+    /// The bases read for a view: what it shows and as much again on each
+    /// side, before any cut at the contig's ends.
+    pub fn stretch_width(&self) -> u64 {
+        3 * self.cols() * self.per_col
+    }
+
     /// The stretch `read` takes on screen: with its clipped ends unless
     /// they are hidden.
     pub fn span(&self, read: &Read) -> (u64, u64) {
@@ -1106,6 +1113,7 @@ pub(crate) mod tests {
                 depth: Vec::new(),
                 reads: Some(reads),
                 count,
+                weights: None,
             },
             asked_reads: true,
             reference: None,

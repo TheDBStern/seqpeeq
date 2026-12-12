@@ -250,6 +250,9 @@ pub enum Request {
         generation: u64,
         source: BamSource,
         want: Want,
+        /// The bases the stretch would cover were it not cut at the
+        /// contig's ends: what a sample of its reads is spread over.
+        span: u64,
         progress: Arc<Progress>,
     },
     /// One pass over a contig's reads for its coverage.

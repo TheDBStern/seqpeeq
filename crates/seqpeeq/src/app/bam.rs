@@ -498,6 +498,7 @@ impl App {
             generation: view.generation,
             source,
             want,
+            span: view.stretch_width(),
             progress: progress.clone(),
         });
         self.reading = Some(Reading {
@@ -1472,6 +1473,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_stretch_cut_at_the_contig_start_is_sampled_as_a_whole_one() {
+        let (mut app, _dir) = with_bam();
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        (view.per_col, view.left, view.cursor) = (1, 1, 1);
+        let shown = view.cols();
+        let mut asked = Vec::new();
+        loop {
+            app.pump();
+            let Some(request) = app.outbox.pop() else {
+                break;
+            };
+            if let Request::Window { want, span, .. } = &request {
+                asked.push((want.0, *span));
+            }
+            perform(request, &mut |done| app.handle_done(done));
+        }
+        let (region, span) = *asked.last().expect("a window was asked for");
+        assert_eq!((region.start, region.end), (1, 2 * shown));
+        assert_eq!(span, 3 * shown, "as if not cut at 1");
+    }
+
+    #[test]
     fn opening_a_bam_shows_its_first_contig_with_reads_whole() {
         let (app, _dir) = with_bam();
         let (_, _, view) = app.bam().unwrap();
@@ -1946,6 +1970,14 @@ pub(crate) mod tests {
             screen[layout.details.y as usize].starts_with("c1:109  ref A   A 1 · del 0"),
             "{screen:#?}"
         );
+    }
+
+    #[test]
+    fn a_click_on_any_row_of_coverage_starts_the_readout() {
+        let (mut app, _dir, layout) = zoomed_fixture();
+        assert_eq!(layout.coverage.height, 4);
+        click(&mut app, (4, layout.coverage.bottom() - 1));
+        assert!(view(&app).readout);
     }
 
     #[test]

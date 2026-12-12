@@ -145,7 +145,8 @@ Reads are colored as follows:
 - **no color:** none of these.
 
 A **dimmed** read has mapping quality 0, or is secondary, a duplicate or QC-failed. Dimmed reads don't count towards
-coverage. The ![blue](screens/swatches/coverage.svg) blue bars along the top show coverage, and selected reads have a ![gray](screens/swatches/selected.svg) gray
+coverage. The ![blue](screens/swatches/coverage.svg) blue bars along the top show coverage, four rows tall (fewer when the terminal is short), scaled to the deepest
+column in view, and selected reads have a ![gray](screens/swatches/selected.svg) gray
 background.
 
 **Where the reads differ from the reference.** With a reference attached (`bam ref FILE`) or MD tags in the reads,
@@ -173,6 +174,12 @@ Zoomed out, each read bar is ticked where that read differs from the reference:
 | ![purple](screens/swatches/tick-indel.svg) purple | an insertion or deletion |
 
 The status line gives the mismatch rate and the insertions and deletions per kb over the reads in view.
+
+On deep BAMs, when the stretch read for a view holds more than 100,000 reads, an even sample of them is drawn and the
+status line says `sampled N% of reads`. The coverage bars still count every read. The allele counts, variant colors and
+mismatch rate are estimates for every read: each read kept counts for as many reads as it stands for in its own 50 bp
+stretch. The allele counts are then marked as estimates: `C ~6,000 (30%) · A ~14,000 · … · depth ~20,000`. A variant
+still needs at least 3 reads in the sample to be colored.
 
 **Click the coverage row** to see the allele counts at the highest-frequency variant in that column (or at the cursor base,
 a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · depth 30`. `h` and `l` move it

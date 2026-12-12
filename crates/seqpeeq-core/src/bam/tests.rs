@@ -1810,9 +1810,15 @@ fn a_window_gives_binned_depth_and_its_reads() {
         [1.0, 1.0, 2.0, 2.0, 2.0, 0.5, 0.5, 0.0, 0.0, 0.0],
         "deleted bases are not depth"
     );
-    let names: Vec<String> = w.reads.unwrap().iter().map(|r| r.name.clone()).collect();
+    let names: Vec<String> = w
+        .reads
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
     assert_eq!(names, ["r1", "r2"]);
-    assert_eq!((w.bin, w.count), (10, 2));
+    assert_eq!((w.bin, w.count, w.sampled()), (10, 2, false));
     assert_eq!(progress.fraction(), Some(1.0));
 
     // c1 has seven mapped records: r1 twice, r2, r3, r4 (secondary), r5
@@ -1825,11 +1831,17 @@ fn a_window_gives_binned_depth_and_its_reads() {
             &crate::Progress::new(),
         )
         .unwrap();
-    assert_eq!((all.reads.is_none(), all.count), (true, 7));
+    // Past the limit, a sample: c1 is 1,000 bp, so one read in each 50 bp
+    // bin that has any (101 and 121, 301, 701 to 721, 901).
+    assert_eq!((all.sampled(), all.count), (true, 7));
+    let kept = all.reads.unwrap();
+    assert_eq!(kept.len(), 4, "{kept:?}");
+    assert!(kept.windows(2).all(|w| w[0].start <= w[1].start));
     let depth_only = source
         .window(&region(&source, "c1"), 100, None, &crate::Progress::new())
         .unwrap();
     assert!(depth_only.reads.is_none());
+    assert!(!depth_only.sampled());
     assert_eq!(depth_only.depth.len(), 10);
     assert_eq!(
         depth_only.depth[1], 0.9,
@@ -1848,6 +1860,169 @@ fn a_window_gives_binned_depth_and_its_reads() {
         )
         .unwrap();
     assert_eq!(short.depth, [2.0, 0.0]);
+}
+
+/// SAM text for contig `d`, `contig_len` long: one forward read of
+/// `read_len` bases at each of `starts` (in order), named `d0`, `d1`, ….
+fn deep_sam(contig_len: u64, starts: impl Iterator<Item = u64>, read_len: u32) -> String {
+    let mut sam = format!("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:d\tLN:{contig_len}\n");
+    for (i, start) in starts.enumerate() {
+        sam.push_str(&format!(
+            "d{i}\t0\td\t{start}\t60\t{read_len}M\t*\t0\t0\t*\t*\n"
+        ));
+    }
+    sam
+}
+
+/// 50 reads of 40 bp at each of 1, 11, 21, … 1,951 on a 2,000 bp contig:
+/// 9,800 reads.
+fn deep_source(data: &Path, cache: &Path) -> super::BamSource {
+    let starts = (0..196u64).flat_map(|k| std::iter::repeat_n(1 + 10 * k, 50));
+    let path = bam_from_sam(data, "deep.bam", &deep_sam(2_000, starts, 40));
+    super::BamDoc::open(&path, cache, &crate::Progress::new())
+        .unwrap()
+        .source()
+        .clone()
+}
+
+#[test]
+fn a_deep_window_keeps_an_even_sample() {
+    let (data, cache) = dirs();
+    let source = deep_source(data.path(), cache.path());
+    let r = region(&source, "d:1-2000");
+    let w = source
+        .window(&r, 1, Some(400), &crate::Progress::new())
+        .unwrap();
+    assert_eq!((w.sampled(), w.count), (true, 9_800));
+    let weights = w.weights.clone().unwrap();
+    assert_eq!(weights.len(), 400);
+    assert_eq!(
+        weights.iter().sum::<f32>(),
+        9_800.0,
+        "each read stands for its bin's"
+    );
+    assert_eq!(
+        (weights[0], weights[399]),
+        (25.0, 5.0),
+        "250 and 50 reads, 10 kept"
+    );
+    let reads = w.reads.unwrap();
+    assert_eq!(reads.len(), 400, "40 bins of 10");
+    for bin in 0..40u64 {
+        let n = reads.iter().filter(|r| r.start / 50 == bin).count();
+        assert_eq!(n, 10, "bin {bin}");
+    }
+    assert!(reads.windows(2).all(|w| w[0].start <= w[1].start));
+    let all = source.window(&r, 1, None, &crate::Progress::new()).unwrap();
+    assert_eq!(w.depth, all.depth, "depth counts every read");
+}
+
+#[test]
+fn a_window_at_the_limit_keeps_every_read() {
+    let (data, cache) = dirs();
+    let source = deep_source(data.path(), cache.path());
+    let w = source
+        .window(
+            &region(&source, "d:1-2000"),
+            1,
+            Some(9_800),
+            &crate::Progress::new(),
+        )
+        .unwrap();
+    assert!(!w.sampled());
+    assert_eq!(w.reads.unwrap().len(), 9_800);
+}
+
+#[test]
+fn overlapping_deep_windows_keep_the_same_reads() {
+    let (data, cache) = dirs();
+    let source = deep_source(data.path(), cache.path());
+    let kept = |text: &str| -> std::collections::BTreeSet<String> {
+        let w = source
+            .window(
+                &region(&source, text),
+                1,
+                Some(200),
+                &crate::Progress::new(),
+            )
+            .unwrap();
+        assert!(w.sampled(), "{text}");
+        w.reads
+            .unwrap()
+            .into_iter()
+            .filter(|r| (551..=950).contains(&r.start))
+            .map(|r| r.name)
+            .collect()
+    };
+    let a = kept("d:1-1000");
+    assert!(!a.is_empty());
+    assert_eq!(a, kept("d:501-1500"));
+}
+
+#[test]
+fn a_stretch_cut_at_the_contig_start_samples_as_a_whole_one_does() {
+    // Both stretches stand for 1,500 bp; the first is cut to 1,000 at the
+    // contig's start. The bins whole in both keep the same reads.
+    let (data, cache) = dirs();
+    let source = deep_source(data.path(), cache.path());
+    let kept = |text: &str| -> Vec<String> {
+        let sample = crate::bam::Sample {
+            limit: 200,
+            span: 1_500,
+        };
+        let w = source
+            .window_with(
+                &region(&source, text),
+                1,
+                Some(sample),
+                &crate::Progress::new(),
+            )
+            .unwrap();
+        assert!(w.sampled(), "{text}");
+        w.reads
+            .unwrap()
+            .into_iter()
+            .filter(|r| (300..=999).contains(&r.start))
+            .map(|r| r.name)
+            .collect()
+    };
+    let cut = kept("d:1-1000");
+    assert_eq!(cut.len(), 14 * 6, "six in each of bins 6 to 19");
+    assert_eq!(cut, kept("d:251-1750"));
+}
+
+#[test]
+#[ignore = "timing; run with --release"]
+fn a_sampled_deep_window_is_about_as_quick_as_depth_alone() {
+    let (data, cache) = dirs();
+    let mut starts: Vec<u64> = (0..600_000u64).map(|i| 1 + (i * 7919) % 29_850).collect();
+    starts.sort_unstable();
+    let path = bam_from_sam(
+        data.path(),
+        "wide.bam",
+        &deep_sam(30_000, starts.into_iter(), 150),
+    );
+    let source = super::BamDoc::open(&path, cache.path(), &crate::Progress::new())
+        .unwrap()
+        .source()
+        .clone();
+    let r = region(&source, "d:1-30000");
+    let time = |limit: Option<usize>| {
+        let start = std::time::Instant::now();
+        let w = source
+            .window(&r, 1, limit, &crate::Progress::new())
+            .unwrap();
+        (start.elapsed().as_secs_f64(), w)
+    };
+    let (depth_only, _) = time(None);
+    let (sampled, w) = time(Some(100_000));
+    assert!(w.sampled());
+    let kept = w.reads.unwrap().len();
+    eprintln!("depth only {depth_only:.3} s; sampled {sampled:.3} s, {kept} reads kept");
+    assert!(
+        sampled <= 1.5 * depth_only + 0.05,
+        "sampled {sampled:.3} s against depth only {depth_only:.3} s"
+    );
 }
 
 #[test]

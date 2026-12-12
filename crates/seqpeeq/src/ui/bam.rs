@@ -28,9 +28,12 @@ pub struct BamLayout {
     pub details: Rect,
 }
 
+/// The rows the coverage track takes when there is room.
+pub const COVERAGE_ROWS: u16 = 4;
+
 /// Lay the tab out in `area`. When it is short, rows go in this order
-/// until the reads keep one: the details, the reference, the strip, the
-/// ruler, the coverage.
+/// until the reads keep one: the coverage track's rows past its first,
+/// the details, the reference, the strip, the ruler, the coverage.
 pub fn bam_layout(area: Rect, view: &BamView) -> BamLayout {
     // strip, ruler, reference, coverage, details
     let mut keep = [true, true, view.per_col == 1, true, true];
@@ -48,11 +51,17 @@ pub fn bam_layout(area: Rect, view: &BamView) -> BamLayout {
         y += height;
         rect
     };
+    let tall = if keep[3] {
+        let spare = area.height.saturating_sub(kept(&keep) + 1);
+        spare.min(COVERAGE_ROWS - 1)
+    } else {
+        0
+    };
     let strip = take(u16::from(keep[0]));
     let ruler = take(u16::from(keep[1]));
     let reference = take(u16::from(keep[2]));
-    let coverage = take(u16::from(keep[3]));
-    let reads = take(area.height.saturating_sub(kept(&keep)));
+    let coverage = take(u16::from(keep[3]) + tall);
+    let reads = take(area.height.saturating_sub(kept(&keep) + tall));
     let details = take(u16::from(keep[4]));
     BamLayout {
         strip,
@@ -104,8 +113,9 @@ impl StackLayout {
 /// reference (at a base a column) go on top and the details at the
 /// bottom; each BAM has a name line, a coverage row and at least one row
 /// of reads. When that does not fit, rows go in this order: the details,
-/// the reference, the strip, the ruler, then every coverage row. The
-/// other rows go to the BAMs whose reads need them.
+/// the reference, the strip, the ruler, then every coverage row. Rows to
+/// spare go first to the coverage tracks, alike, up to
+/// [`COVERAGE_ROWS`] each; the rest to the BAMs whose reads need them.
 pub fn stack_layout(area: Rect, base_level: bool, needs: &[usize]) -> StackLayout {
     let n = needs.len() as u16;
     // strip, ruler, reference, details, coverage
@@ -120,7 +130,13 @@ pub fn stack_layout(area: Rect, base_level: bool, needs: &[usize]) -> StackLayou
         }
         keep[i] = false;
     }
-    let spare = area.height.saturating_sub(least(&keep));
+    let mut spare = area.height.saturating_sub(least(&keep));
+    let tall = if keep[4] && n > 0 {
+        (spare / n).min(COVERAGE_ROWS - 1)
+    } else {
+        0
+    };
+    spare -= tall * n;
     let wants: Vec<usize> = needs.iter().map(|need| need.saturating_sub(1)).collect();
     let extra = share(usize::from(spare), &wants);
 
@@ -138,7 +154,7 @@ pub fn stack_layout(area: Rect, base_level: bool, needs: &[usize]) -> StackLayou
         .iter()
         .map(|&more| MemberRows {
             name: take(1),
-            coverage: take(u16::from(keep[4])),
+            coverage: take(u16::from(keep[4]) + tall),
             reads: take(1 + more as u16),
         })
         .collect();
@@ -193,6 +209,21 @@ fn bar(value: f32, most: f32) -> char {
     }
     let step = 1 + ((value / most) * 7.0).round() as usize;
     BARS[step.min(8)]
+}
+
+/// A bar for `value` out of `most` stacked over `rows` rows, bottom row
+/// first: eighths of a row, blank for nothing, at least the lowest bar
+/// for anything.
+fn bars(value: f32, most: f32, rows: u16) -> Vec<char> {
+    let levels = 8 * usize::from(rows);
+    let step = if value <= 0.0 || most <= 0.0 {
+        0
+    } else {
+        (1 + ((value / most) * (levels - 1) as f32).round() as usize).min(levels)
+    };
+    (0..usize::from(rows))
+        .map(|row| BARS[step.saturating_sub(8 * row).min(8)])
+        .collect()
 }
 
 /// The mean of the bins of `values` (spread evenly over `1..=length`)
@@ -653,7 +684,10 @@ fn draw_coverage(
         let style = tally
             .and_then(|t| t.strongest(a, b.min(length)))
             .map_or(palette::DEPTH, |signal| palette::variant(&signal));
-        put(buf, area.x + col as u16, area.y, bar(depth, most), style);
+        let bottom = area.bottom() - 1;
+        for (row, c) in bars(depth, most, area.height).into_iter().enumerate() {
+            put(buf, area.x + col as u16, bottom - row as u16, c, style);
+        }
     }
 }
 
@@ -677,7 +711,8 @@ fn tally_of(view: &BamView, length: u64) -> Option<&Tally> {
 }
 
 /// The details line in readout mode: the allele counts at the strongest
-/// position in the cursor's column (at the cursor, a base a column).
+/// position in the cursor's column (at the cursor, a base a column). From
+/// a sample, the counts are estimates for every read, marked `~`.
 pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     let Some(loaded) = reads_loaded(view, contig.length) else {
         return "allele counts appear once the reads are read".to_string();
@@ -696,50 +731,59 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         None => (view.cursor, 0),
     };
     let here = format!("{}:{}", contig.name, grouped(pos));
-    let Some(counts) = tally.counts(pos).filter(|c| c.depth() > 0) else {
+    let Some(e) = tally.estimate(pos).filter(|e| e.depth() > 0.0) else {
         return format!("{here}  no reads here");
     };
-    let depth = counts.depth();
-    let pct = |n: u32| {
-        if n > 0 {
-            format!(" ({:.0}%)", f64::from(n) * 100.0 / f64::from(depth))
+    let depth = e.depth();
+    // From a sample, estimates of every read: rounded, grouped, marked.
+    let n = |n: f64| {
+        if tally.is_estimate() && n > 0.0 {
+            format!("~{}", grouped(n.round() as u64))
+        } else {
+            format!("{}", n.round() as u64)
+        }
+    };
+    let pct = |n: f64| {
+        if n > 0.0 {
+            format!(" ({:.0}%)", n * 100.0 / depth)
         } else {
             String::new()
         }
     };
     // Each allele with reads: (base, count, whether it is the reference's).
     // Reads with an N or another ambiguity code count as N.
-    let mut alleles: Vec<(char, u32, bool)> = b"ACGT"
+    let mut alleles: Vec<(char, f64, bool)> = b"ACGT"
         .iter()
-        .zip(counts.bases)
-        .map(|(&base, n)| (base as char, n, counts.reference == Some(base)))
+        .zip(e.bases)
+        .map(|(&base, n)| (base as char, n, e.reference == Some(base)))
         .collect();
-    alleles.push(('N', counts.other(), false));
-    alleles.retain(|&(_, n, _)| n > 0);
-    alleles.sort_by_key(|&(_, n, _)| std::cmp::Reverse(n));
+    alleles.push(('N', e.other, false));
+    alleles.retain(|&(_, n, _)| n > 0.0);
+    alleles.sort_by(|x, y| y.1.total_cmp(&x.1));
     let alleles: Vec<String> = alleles
         .iter()
-        .map(|&(base, n, reference)| {
+        .map(|&(base, count, reference)| {
             if reference {
-                format!("{base} {n}")
+                format!("{base} {}", n(count))
             } else {
-                format!("{base} {n}{}", pct(n))
+                format!("{base} {}{}", n(count), pct(count))
             }
         })
         .collect();
-    let reference = counts.reference.map_or('?', char::from);
+    let reference = e.reference.map_or('?', char::from);
     let more = if more > 0 {
         format!("   (+{more} more in column)")
     } else {
         String::new()
     };
     format!(
-        "{here}  ref {reference}   {} · del {}{} · ins {}{} · depth {depth}{more}",
+        "{here}  ref {reference}   {} · del {}{} · ins {}{} · depth {}{more}",
         alleles.join(" · "),
-        counts.deleted,
-        pct(counts.deleted),
-        counts.inserted,
-        pct(counts.inserted),
+        n(e.deleted),
+        pct(e.deleted),
+        n(e.inserted),
+        pct(e.inserted),
+        n(depth),
     )
 }
 
@@ -900,6 +944,30 @@ pub fn depth_text(view: &BamView, length: u64) -> Option<String> {
     } else {
         format!("mean depth {depth:.1}")
     })
+}
+
+/// When the reads in view are a sample of them, how big a share, for the
+/// status line: `sampled 3.4% of reads`.
+pub fn sampled_text(view: &BamView, length: u64) -> Option<String> {
+    let window = &reads_loaded(view, length)?.window;
+    if !window.sampled() || window.count == 0 {
+        return None;
+    }
+    let kept = window.reads.as_ref()?.len();
+    let share = kept as f64 / window.count as f64 * 100.0;
+    Some(format!("sampled {} of reads", percent_text(share)))
+}
+
+/// A percentage, rounded down so that a part never reads as the whole:
+/// whole from 10, to one place below, and `<0.1%` under that.
+fn percent_text(share: f64) -> String {
+    if share >= 10.0 {
+        format!("{}%", share.floor())
+    } else if share >= 0.1 {
+        format!("{:.1}%", (share * 10.0).floor() / 10.0)
+    } else {
+        "<0.1%".to_string()
+    }
 }
 
 /// How far the reads in view differ from the reference, for the status
@@ -1172,8 +1240,8 @@ mod tests {
     use crate::ui::tests::{render, rows, settle};
     use ratatui::layout::Size;
     use ratatui::style::Color;
-    use seqpeeq_core::bam::Signal;
     use seqpeeq_core::bam::testing::{bam_from_sam, ref_bases};
+    use seqpeeq_core::bam::{RefSlice, Signal};
     use seqpeeq_core::{BamCmd, Command, Session};
     use tempfile::TempDir;
 
@@ -1433,6 +1501,52 @@ mod tests {
         assert!(text.ends_with("depth 30   (+1 more in column)"), "{text}");
     }
 
+    /// Make the loaded window a sample, each read standing for `weight` of
+    /// it reads, and tally it again.
+    fn weighted_by(app: &mut App, weight: impl Fn(&Read) -> f32) {
+        let id = id(app);
+        let loaded = app.bams.get_mut(&id).unwrap().loaded.as_mut().unwrap();
+        let window = &mut loaded.window;
+        let reads = window.reads.as_ref().unwrap();
+        let weights: Vec<f32> = reads.iter().map(&weight).collect();
+        window.count = weights.iter().sum::<f32>() as usize;
+        let slice = loaded.reference.as_deref().map(|bases| RefSlice {
+            start: window.region.start,
+            bases,
+        });
+        let (tally, _) = Tally::with_edits(
+            reads,
+            Some(&weights),
+            slice,
+            window.region.start,
+            window.region.end,
+        );
+        window.weights = Some(weights);
+        loaded.tally = tally;
+    }
+
+    #[test]
+    fn a_sampled_readout_estimates_every_read() {
+        // 29 reads read C at 20 and one A; the A read stands for 31.
+        let a_weighs_31 = |r: &Read| {
+            if r.seq[(20 - r.start) as usize] == b'C' {
+                1.0
+            } else {
+                31.0
+            }
+        };
+        let expected = "c:20  ref A   A ~31 · C ~29 (48%) · del 0 · ins 0 · depth ~60";
+        let (mut app, _dir) = readout_app(29, 0);
+        base_level_at(&mut app, 1);
+        weighted_by(&mut app, a_weighs_31);
+        assert_eq!(readout_at(&mut app, 20), expected);
+
+        let (mut app, _dir) = readout_app(29, 0);
+        zoomed_at(&mut app, 1, 10);
+        weighted_by(&mut app, a_weighs_31);
+        assert_eq!(readout_at(&mut app, 11), expected);
+    }
+
     #[test]
     fn readout_at_base_level_is_the_cursor() {
         let (mut app, _dir) = readout_app(29, 0);
@@ -1579,11 +1693,12 @@ mod tests {
         );
         assert!(screen[2].starts_with("101"), "{}", screen[2]);
         assert_eq!(screen[3], ref_bases("c1", 101, 180));
-        assert!(screen[5].starts_with(".........G........"), "{}", screen[5]);
+        let y = layout_of(&app).reads.y as usize;
+        assert!(screen[y].starts_with(".........G........"), "{}", screen[y]);
         assert!(
-            screen[6].contains("..........*****.........."),
+            screen[y + 1].contains("..........*****.........."),
             "{}",
-            screen[6]
+            screen[y + 1]
         );
         assert!(
             screen[11].starts_with("r1 · c1:101-150 (+)"),
@@ -1623,16 +1738,17 @@ mod tests {
         base_level_at(&mut app, 1);
         let terminal = render(&app, 80, 14);
         let buffer = terminal.backend().buffer();
-        // Reads start on screen row 5: i on the first row, z on the second.
-        assert_eq!(buffer[(3, 5)].bg, palette::INSERTION.bg.unwrap());
-        assert_ne!(buffer[(2, 5)].bg, palette::INSERTION.bg.unwrap());
+        // i on the first row of reads, z on the second.
+        let y = layout_of(&app).reads.y;
+        assert_eq!(buffer[(3, y)].bg, palette::INSERTION.bg.unwrap());
+        assert_ne!(buffer[(2, y)].bg, palette::INSERTION.bg.unwrap());
         assert!(
-            buffer[(0, 6)]
+            buffer[(0, y + 1)]
                 .modifier
                 .contains(ratatui::style::Modifier::DIM)
         );
         assert!(
-            !buffer[(0, 5)]
+            !buffer[(0, y)]
                 .modifier
                 .contains(ratatui::style::Modifier::DIM)
         );
@@ -1713,7 +1829,8 @@ mod tests {
     fn mismatches_come_from_md_without_a_reference() {
         let (app, _dir) = bam_at(101, false);
         let screen = rows(&render(&app, 80, 14));
-        assert!(screen[5].starts_with(".........G"), "{}", screen[5]);
+        let y = layout_of(&app).reads.y as usize;
+        assert!(screen[y].starts_with(".........G"), "{}", screen[y]);
         assert!(!screen[12].contains("no reference"), "{}", screen[12]);
 
         let sam = format!("{HEAD}a\t0\tc\t11\t60\t5M\t*\t0\t0\tACGTA\t*\n");
@@ -1735,8 +1852,9 @@ mod tests {
         view.show_filtered = true;
         view.repack();
         let screen = rows(&render(&app, 80, 14));
+        let y = layout_of(&app).reads.y as usize;
         assert_eq!(
-            screen[6],
+            screen[y + 1],
             format!("{:10}{}", "", ".".repeat(40)),
             "r4 has no SEQ"
         );
@@ -1762,10 +1880,35 @@ mod tests {
                 layout.details
             ]
             .map(|r| r.height),
-            [1, 1, 0, 1, 1],
+            [1, 1, 0, 4, 1],
             "no reference row when zoomed out"
         );
-        assert_eq!(layout.reads.height, 6);
+        assert_eq!(layout.reads.height, 3);
+    }
+
+    #[test]
+    fn the_coverage_track_gives_up_its_extra_rows_first() {
+        let view = crate::bam_view::BamView::new(0, 1000, 80);
+        let heights = |h: u16| {
+            let l = bam_layout(Rect::new(0, 0, 80, h), &view);
+            [l.strip, l.ruler, l.coverage, l.reads, l.details].map(|r| r.height)
+        };
+        assert_eq!(heights(40), [1, 1, 4, 33, 1]);
+        assert_eq!(heights(8), [1, 1, 4, 1, 1]);
+        assert_eq!(heights(6), [1, 1, 2, 1, 1]);
+        assert_eq!(heights(5), [1, 1, 1, 1, 1]);
+        assert_eq!(heights(4), [1, 1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn bars_stack_up_over_rows() {
+        assert_eq!(bars(1.0, 1.0, 4), ['█'; 4]);
+        assert_eq!(bars(0.5, 1.0, 4), ['█', '█', '▁', ' ']);
+        assert_eq!(bars(0.001, 1.0, 4), ['▁', ' ', ' ', ' ']);
+        assert_eq!(bars(0.0, 1.0, 4), [' '; 4]);
+        for v in [0.0, 0.1, 0.3, 0.5, 0.99, 1.0] {
+            assert_eq!(bars(v, 1.0, 1), [bar(v, 1.0)], "{v}");
+        }
     }
 
     #[test]
@@ -1868,6 +2011,41 @@ mod tests {
     }
 
     #[test]
+    fn percent_is_whole_from_ten_and_one_place_below() {
+        assert_eq!(percent_text(34.4), "34%");
+        assert_eq!(percent_text(3.44), "3.4%");
+        assert_eq!(percent_text(0.1), "0.1%");
+        assert_eq!(percent_text(0.04), "<0.1%");
+        assert_eq!(percent_text(99.97), "99%", "a sample is never 100%");
+    }
+
+    #[test]
+    fn the_status_line_says_when_reads_are_sampled() {
+        let (mut app, _dir) = bam_at(101, false);
+        let screen = rows(&render(&app, 80, 14));
+        assert!(!screen[12].contains("sampled"), "{}", screen[12]);
+
+        let id = id(&app);
+        let loaded = app.bams.get_mut(&id).unwrap().loaded.as_mut().unwrap();
+        let kept = loaded.window.reads.as_ref().unwrap().len();
+        loaded.window.weights = Some(vec![4.0; kept]);
+        loaded.window.count = 4 * kept;
+        let screen = rows(&render(&app, 80, 14));
+        assert!(
+            screen[12].contains("column = 1 bp  ·  sampled 25% of reads"),
+            "{}",
+            screen[12]
+        );
+
+        // Zoomed out past reads, the old window's sample is not in view.
+        let length = length_of(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.per_col = crate::bam_view::READS_WIDTH;
+        let (_, _, view) = app.bam().unwrap();
+        assert_eq!(sampled_text(view, length), None);
+    }
+
+    #[test]
     fn zoomed_out_the_depth_is_a_mean() {
         let (mut app, _dir) = with_bam();
         sized(&mut app, 80, 14);
@@ -1952,18 +2130,21 @@ mod tests {
 
     #[test]
     fn a_stack_shares_rows_out_by_need() {
-        let area = Rect::new(0, 0, 80, 20);
+        // Each BAM's coverage track takes its three extra rows first.
+        let area = Rect::new(0, 0, 80, 26);
         let l = stack_layout(area, true, &[30, 2]);
         assert_eq!(
             (l.strip.y, l.ruler.y, l.reference.y, l.details.y),
-            (0, 1, 2, 19)
+            (0, 1, 2, 25)
         );
         let m = &l.members;
-        assert_eq!((m[0].name.y, m[0].coverage.y, m[0].reads.y), (3, 4, 5));
-        assert_eq!((m[1].name.y, m[1].coverage.y, m[1].reads.y), (15, 16, 17));
+        assert_eq!((m[0].name.y, m[0].coverage.y, m[0].reads.y), (3, 4, 8));
+        assert_eq!((m[1].name.y, m[1].coverage.y, m[1].reads.y), (18, 19, 23));
+        assert!(m.iter().all(|m| m.coverage.height == 4));
         assert_eq!(reads_heights(&l), [10, 2]);
         assert_fits(&l, area);
 
+        let area = Rect::new(0, 0, 80, 29);
         let l = stack_layout(area, true, &[usize::MAX, usize::MAX, 1]);
         assert_eq!(reads_heights(&l), [5, 4, 1]);
         assert_fits(&l, area);
@@ -1975,6 +2156,7 @@ mod tests {
         assert_fits(&l, area);
 
         // With none, they are split evenly.
+        let area = Rect::new(0, 0, 80, 26);
         let l = stack_layout(area, false, &[1, 1]);
         assert_eq!(l.reference.height, 0);
         assert_eq!(reads_heights(&l), [7, 6]);
@@ -1989,6 +2171,15 @@ mod tests {
             (member.coverage, member.reads),
             (l.members[1].coverage, l.members[1].reads)
         );
+    }
+
+    #[test]
+    fn a_stack_shares_out_the_extra_coverage_rows_evenly() {
+        let area = Rect::new(0, 0, 80, 20);
+        let l = stack_layout(area, true, &[usize::MAX; 3]);
+        assert!(l.members.iter().all(|m| m.coverage.height == 3), "{l:?}");
+        assert_eq!(reads_heights(&l), [2, 1, 1]);
+        assert_fits(&l, area);
     }
 
     #[test]
@@ -2087,10 +2278,9 @@ mod tests {
         let first = row_starting(&screen, " reads.bam ─");
         let second = row_starting(&screen, "▸b.bam ─");
         assert_eq!(first, 4);
-        // The same reads, under each name and its coverage.
-        assert!(screen[first + 2].starts_with(".."), "{}", screen[first + 2]);
-        assert_eq!(screen[first + 2], screen[second + 2]);
-        assert_eq!(screen[first + 1], screen[second + 1]);
+        // The same reads, under each name and its four rows of coverage.
+        assert!(screen[first + 5].starts_with(".."), "{}", screen[first + 5]);
+        assert_eq!(screen[first + 1..first + 6], screen[second + 1..second + 6]);
     }
 
     #[test]
@@ -2104,11 +2294,13 @@ mod tests {
         let terminal = render(&app, 80, 24);
         insta::assert_snapshot!(terminal.backend());
         let screen = rows(&terminal);
+        // Under its name and three rows of coverage, as many as there is
+        // room for in each of three BAMs.
         let third = row_starting(&screen, "▸c.bam ─");
         assert!(
-            screen[third + 2].starts_with(".................................................."),
+            screen[third + 4].starts_with(".................................................."),
             "{}",
-            screen[third + 2]
+            screen[third + 4]
         );
         let datasets = app.session.datasets();
         let heights: Vec<usize> = datasets.iter().map(|d| app.bams[&d.id].height).collect();
