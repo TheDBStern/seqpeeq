@@ -192,6 +192,8 @@ pub struct Estimate {
     pub aligned: f64,
     /// By base: A, C, G, T.
     pub bases: [f64; 4],
+    /// With an aligned base other than A, C, G or T.
+    pub other: f64,
     pub deleted: f64,
     pub inserted: f64,
 }
@@ -209,25 +211,9 @@ impl Estimate {
         }
     }
 
-    /// Reads with an aligned base other than A, C, G or T.
-    pub fn other(&self) -> f64 {
-        (self.aligned - self.bases.iter().sum::<f64>()).max(0.0)
-    }
-
     /// Reads with a base or a deletion here.
     pub fn depth(&self) -> f64 {
         self.aligned + self.deleted
-    }
-
-    /// The strongest departure from the reference, as [`Counts`] finds it.
-    fn top(&self) -> (f64, bool) {
-        let snp = self.alt().iter().copied().fold(0.0, f64::max);
-        let indel = self.deleted.max(self.inserted);
-        if indel >= snp {
-            (indel, true)
-        } else {
-            (snp, false)
-        }
     }
 }
 
@@ -236,6 +222,9 @@ impl Estimate {
 struct Weighted {
     aligned: Vec<f32>,
     bases: Vec<[f32; 4]>,
+    /// Kept apart rather than taken from `aligned`, which rounding would
+    /// leave a little off.
+    other: Vec<f32>,
     deleted: Vec<f32>,
     deletion_starts: Vec<f32>,
     inserted: Vec<f32>,
@@ -246,6 +235,7 @@ impl Weighted {
         Weighted {
             aligned: vec![0.0; n],
             bases: vec![[0.0; 4]; n],
+            other: vec![0.0; n],
             deleted: vec![0.0; n],
             deletion_starts: vec![0.0; n],
             inserted: vec![0.0; n],
@@ -386,8 +376,9 @@ impl Tally {
                         }
                         if let Some(w) = w {
                             w.aligned[i] += weight;
-                            if let Some(k) = k {
-                                w.bases[i][k] += weight;
+                            match k {
+                                Some(k) => w.bases[i][k] += weight,
+                                None => w.other[i] += weight,
                             }
                         }
                     }
@@ -450,6 +441,7 @@ impl Tally {
                 reference: c.reference,
                 aligned: f64::from(c.aligned),
                 bases: c.bases.map(f64::from),
+                other: f64::from(c.other()),
                 deleted: f64::from(c.deleted),
                 inserted: f64::from(c.inserted),
             });
@@ -459,13 +451,16 @@ impl Tally {
             reference: c.reference,
             aligned: f64::from(w.aligned[i]),
             bases: w.bases[i].map(f64::from),
+            other: f64::from(w.other[i]),
             deleted: f64::from(w.deleted[i]),
             inserted: f64::from(w.inserted[i]),
         })
     }
 
-    /// The signal at `pos`, when it clears [`MIN_READS`] reads of the
-    /// sample and [`MIN_FRACTION`] of the estimate.
+    /// The signal at `pos`, when it clears [`MIN_READS`] and
+    /// [`MIN_FRACTION`]: from a sample, the departure with the most
+    /// estimated reads among those with [`MIN_READS`] reads of the sample,
+    /// as a share of the estimate.
     fn signal(&self, pos: u64) -> Option<Signal> {
         let c = self.counts(pos)?;
         let (count, indel) = c.top();
@@ -477,7 +472,21 @@ impl Tally {
             None => (count as f32 / depth as f32, indel),
             Some(_) => {
                 let e = self.estimate(pos)?;
-                let (top, indel) = e.top();
+                let enough = |n: u32, estimate: f64| (n >= MIN_READS).then_some(estimate);
+                let (alt, estimated) = (c.alt(), e.alt());
+                let snp = (0..4)
+                    .filter_map(|k| enough(alt[k], estimated[k]))
+                    .reduce(f64::max);
+                let indel = [enough(c.deleted, e.deleted), enough(c.inserted, e.inserted)]
+                    .into_iter()
+                    .flatten()
+                    .reduce(f64::max);
+                let (top, indel) = match (snp, indel) {
+                    (Some(snp), Some(indel)) if snp > indel => (snp, false),
+                    (_, Some(indel)) => (indel, true),
+                    (Some(snp), None) => (snp, false),
+                    (None, None) => return None,
+                };
                 ((top / e.depth()) as f32, indel)
             }
         };
@@ -795,6 +804,36 @@ mod tests {
     fn a_heavy_read_alone_is_not_a_signal() {
         let rs = reads(10, |i| with(1, 10, if i == 0 { &[(5, b'C')] } else { &[] }));
         let w: Vec<f32> = (0..10).map(|i| if i == 0 { 10.0 } else { 1.0 }).collect();
+        assert_eq!(weighted(&rs, &w).strongest(1, 20), None);
+    }
+
+    #[test]
+    fn uneven_weights_leave_no_phantom_other_base() {
+        // A, C, G and T reads standing for uneven numbers of reads: none
+        // with an N, so none estimated.
+        let rs = reads(400, |i| with(1, 10, &[(5, b"ACGT"[i % 4])]));
+        let w: Vec<f32> = (0..400)
+            .map(|i| [2.468, 3.1, 1.37, 7.77, 9.03][i % 5])
+            .collect();
+        let t = weighted(&rs, &w);
+        for pos in 1..=10 {
+            assert_eq!(t.estimate(pos).unwrap().other, 0.0, "at {pos}");
+        }
+    }
+
+    #[test]
+    fn the_signal_shown_is_one_with_enough_reads() {
+        // Two deletions standing for 100 reads each beside six A reads
+        // that do too; three C reads standing for 10 each beside five A.
+        let rs = reads(16, |i| match i {
+            0..2 => deleting(1, 10, 5),
+            2..8 => with(1, 10, &[]),
+            8..11 => with(1, 10, &[(5, b'C')]),
+            _ => with(1, 10, &[]),
+        });
+        let w: Vec<f32> = (0..16).map(|i| if i < 8 { 100.0 } else { 10.0 }).collect();
+        // The deletions are 23% of the estimate but only two reads; the
+        // C reads are three but 3% of it: neither is a signal.
         assert_eq!(weighted(&rs, &w).strongest(1, 20), None);
     }
 

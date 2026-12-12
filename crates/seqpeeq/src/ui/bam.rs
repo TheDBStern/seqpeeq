@@ -757,7 +757,7 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         .zip(e.bases)
         .map(|(&base, n)| (base as char, n, e.reference == Some(base)))
         .collect();
-    alleles.push(('N', e.other(), false));
+    alleles.push(('N', e.other, false));
     alleles.retain(|&(_, n, _)| n > 0.0);
     alleles.sort_by(|x, y| y.1.total_cmp(&x.1));
     let alleles: Vec<String> = alleles
