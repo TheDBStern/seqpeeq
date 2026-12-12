@@ -877,6 +877,52 @@ mod tests {
         assert_eq!(app.compared().unwrap().target.row(), 0);
     }
 
+    /// t and two relatives, then 20 others that all have a T in column 301.
+    fn wide_and_tall() -> String {
+        let row = "ACGT".repeat(150);
+        let mut other = row.clone();
+        other.replace_range(300..301, "T");
+        let mut text = format!(">t\n{row}\n>r1\n{row}\n>r2\n{row}\n");
+        for i in 0..20 {
+            text.push_str(&format!(">n{i}\n{other}\n"));
+        }
+        text
+    }
+
+    #[test]
+    fn zooming_out_keeps_the_rows_of_a_run_as_the_group() {
+        let said = "grouping site 1 of 1 · column 301: A in target + 2 selected, T in 20 others";
+        let (mut app, _dir) = with_text(&wide_and_tall());
+        press_keys(&mut app, "tjVj");
+        let group = app.group();
+        press_keys(&mut app, "z");
+        assert!(view(&app).scale.rows > 1, "several sequences a line");
+        assert_eq!(app.group(), group);
+        press_keys(&mut app, "}");
+        assert_eq!(app.status, said);
+        press_keys(&mut app, "z");
+        assert_eq!((view(&app).zoom, app.group()), (0, group.clone()));
+        press_keys(&mut app, "}");
+        assert_eq!(app.status, said);
+        // So does a window made shorter, which moves the levels.
+        let (mut app, _dir) = with_text(&wide_and_tall());
+        app.resize(ratatui::layout::Size::new(80, 40));
+        press_keys(&mut app, "z");
+        assert_eq!(view(&app).scale.rows, 1);
+        press_keys(&mut app, "tjVj-");
+        app.resize(ratatui::layout::Size::new(80, 12));
+        press_keys(&mut app, "-");
+        assert!(view(&app).scale.rows > 1);
+        assert_eq!(app.group(), group);
+    }
+
+    #[test]
+    fn without_a_target_a_run_goes_on_while_zoomed_out() {
+        let (mut app, _dir) = with_text(&wide_and_tall());
+        press_keys(&mut app, "jVz");
+        assert!(view(&app).select.is_some(), "moving on still extends it");
+    }
+
     #[test]
     fn a_large_group_is_compared_in_the_background() {
         let (mut app, _dir) = with_text(GROUPED);

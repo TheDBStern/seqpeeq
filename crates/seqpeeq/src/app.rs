@@ -729,9 +729,20 @@ impl App {
     /// its scale the level's.
     fn rescale(&mut self) {
         let levels = self.levels();
+        let aln = self.shape();
         if let Some(view) = self.view_mut() {
             view.zoom = view.zoom.min(levels.len() - 1);
             let scale = levels[view.zoom];
+            // The ends of a run go to the starts of their lines, which adds
+            // and drops rows. Beside a target that would change the group,
+            // and so the sites, so the rows of the run are picked instead.
+            if let Some(aln) = aln
+                && view.scale.rows != scale.rows
+                && view.target.is_some()
+                && view.select.is_some_and(|run| run.kind == SelKind::Rows)
+            {
+                view.fold(aln);
+            }
             if view.scale != scale {
                 view.scale = scale;
                 view.snap();

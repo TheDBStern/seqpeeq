@@ -2034,6 +2034,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_targets_name_is_bold_zoomed_out_too() {
+        let bold = |app: &App, line: u16| {
+            let names = overview_layout(app).names;
+            let terminal = render(app, 80, 12);
+            let cell = &terminal.backend().buffer()[(names.x, names.y + line)];
+            cell.modifier.contains(Modifier::BOLD)
+        };
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert!(bold(&app, 0) && !bold(&app, 1));
+        // A line of several sequences, the target among them.
+        let (mut app, _dir) = with_text(&tall());
+        keys(&mut app, "jjtz");
+        settle(&mut app);
+        assert!(app.alignment().unwrap().1.scale.rows > 2);
+        assert!(bold(&app, 0) && !bold(&app, 1));
+    }
+
+    #[test]
     fn several_bases_in_a_cell_are_purple() {
         let mut text = one_snp();
         // Right after the T, an A for the target's T.

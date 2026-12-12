@@ -130,11 +130,16 @@ pub fn draw_overview(
             let found = view.search.as_ref().is_some_and(|search| {
                 search.revision == alignment.revision() && search.any_in(first..last)
             });
-            let style = if found {
-                Style::new().add_modifier(Modifier::UNDERLINED)
-            } else {
-                Style::new()
-            };
+            let mut style = Style::new();
+            if found {
+                style = style.add_modifier(Modifier::UNDERLINED);
+            }
+            if look
+                .target
+                .is_some_and(|target| (first..last).contains(&target.row()))
+            {
+                style = style.add_modifier(Modifier::BOLD);
+            }
             buffer.set_stringn(names.x, y, name, width, style);
         }
         if whole_rows && touched(first..last, 0..aln.cols) {
