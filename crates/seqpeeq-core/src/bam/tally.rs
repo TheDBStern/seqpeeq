@@ -183,6 +183,76 @@ impl Counts {
     }
 }
 
+/// What every read is estimated to say at one position: from a sample,
+/// the reads kept, each counted as the reads it stands for; otherwise the
+/// counts themselves.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Estimate {
+    pub reference: Option<u8>,
+    pub aligned: f64,
+    /// By base: A, C, G, T.
+    pub bases: [f64; 4],
+    pub deleted: f64,
+    pub inserted: f64,
+}
+
+impl Estimate {
+    /// Reads with a base that is not the reference's, by base.
+    pub fn alt(&self) -> [f64; 4] {
+        match self.reference.and_then(slot) {
+            Some(k) => {
+                let mut alt = self.bases;
+                alt[k] = 0.0;
+                alt
+            }
+            None => [0.0; 4],
+        }
+    }
+
+    /// Reads with an aligned base other than A, C, G or T.
+    pub fn other(&self) -> f64 {
+        (self.aligned - self.bases.iter().sum::<f64>()).max(0.0)
+    }
+
+    /// Reads with a base or a deletion here.
+    pub fn depth(&self) -> f64 {
+        self.aligned + self.deleted
+    }
+
+    /// The strongest departure from the reference, as [`Counts`] finds it.
+    fn top(&self) -> (f64, bool) {
+        let snp = self.alt().iter().copied().fold(0.0, f64::max);
+        let indel = self.deleted.max(self.inserted);
+        if indel >= snp {
+            (indel, true)
+        } else {
+            (snp, false)
+        }
+    }
+}
+
+/// A sample's counts with each read counted as the reads it stands for.
+#[derive(Debug, Clone, PartialEq)]
+struct Weighted {
+    aligned: Vec<f32>,
+    bases: Vec<[f32; 4]>,
+    deleted: Vec<f32>,
+    deletion_starts: Vec<f32>,
+    inserted: Vec<f32>,
+}
+
+impl Weighted {
+    fn new(n: usize) -> Self {
+        Weighted {
+            aligned: vec![0.0; n],
+            bases: vec![[0.0; 4]; n],
+            deleted: vec![0.0; n],
+            deletion_starts: vec![0.0; n],
+            inserted: vec![0.0; n],
+        }
+    }
+}
+
 /// A position's strongest departure from the reference.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Signal {
@@ -212,6 +282,8 @@ pub struct Tally {
     deleted: Vec<u32>,
     deletion_starts: Vec<u32>,
     inserted: Vec<u32>,
+    /// From a sample: the counts with each read weighted.
+    weighted: Option<Box<Weighted>>,
 }
 
 impl Tally {
@@ -224,18 +296,21 @@ impl Tally {
         start: u64,
         end: u64,
     ) -> Option<Tally> {
-        Self::count(reads, reference, start, end, None)
+        Self::count(reads, None, reference, start, end, None)
     }
 
     /// [`Tally::of`] and each read's [`edits`], from one walk of each read.
+    /// With `weights` (a sample's), read `i` also counts as `weights[i]`
+    /// reads towards the [`Tally::estimate`]s.
     pub fn with_edits(
         reads: &[Read],
+        weights: Option<&[f32]>,
         reference: Option<RefSlice<'_>>,
         start: u64,
         end: u64,
     ) -> (Option<Tally>, Vec<ReadEdits>) {
         let mut all = Vec::with_capacity(reads.len());
-        let tally = Self::count(reads, reference, start, end, Some(&mut all));
+        let tally = Self::count(reads, weights, reference, start, end, Some(&mut all));
         (tally, all)
     }
 
@@ -243,6 +318,7 @@ impl Tally {
     /// `edits` when given.
     fn count(
         reads: &[Read],
+        weights: Option<&[f32]>,
         reference: Option<RefSlice<'_>>,
         start: u64,
         end: u64,
@@ -257,6 +333,7 @@ impl Tally {
             deleted: vec![0; n],
             deletion_starts: vec![0; n],
             inserted: vec![0; n],
+            weighted: weights.map(|_| Box::new(Weighted::new(n))),
         };
         if let Some(r) = reference {
             for (i, b) in t.reference.iter_mut().enumerate() {
@@ -264,7 +341,8 @@ impl Tally {
             }
         }
         let mut any = false;
-        for read in reads {
+        for (k, read) in reads.iter().enumerate() {
+            let weight = weights.and_then(|w| w.get(k)).copied().unwrap_or(1.0);
             let counts = read.counts();
             if !counts && edits.is_none() {
                 continue;
@@ -298,11 +376,19 @@ impl Tally {
                 {
                     t.reference[i] = r;
                 }
+                let w = t.weighted.as_deref_mut();
                 match edit {
                     None | Some(Edit::Mismatch(_)) => {
                         t.aligned[i] += 1;
-                        if let Some(k) = base.and_then(slot) {
+                        let k = base.and_then(slot);
+                        if let Some(k) = k {
                             t.bases[i][k] += 1;
+                        }
+                        if let Some(w) = w {
+                            w.aligned[i] += weight;
+                            if let Some(k) = k {
+                                w.bases[i][k] += weight;
+                            }
                         }
                     }
                     Some(Edit::Deleted) => {
@@ -310,8 +396,19 @@ impl Tally {
                         if !continues {
                             t.deletion_starts[i] += 1;
                         }
+                        if let Some(w) = w {
+                            w.deleted[i] += weight;
+                            if !continues {
+                                w.deletion_starts[i] += weight;
+                            }
+                        }
                     }
-                    Some(Edit::Inserted) => t.inserted[i] += 1,
+                    Some(Edit::Inserted) => {
+                        t.inserted[i] += 1;
+                        if let Some(w) = w {
+                            w.inserted[i] += weight;
+                        }
+                    }
                 }
             });
             any |= counts && known;
@@ -339,8 +436,36 @@ impl Tally {
         })
     }
 
-    /// The signal at `pos`, when it clears [`MIN_READS`] and
-    /// [`MIN_FRACTION`].
+    /// Whether the [`Tally::estimate`]s are weighted from a sample.
+    pub fn is_estimate(&self) -> bool {
+        self.weighted.is_some()
+    }
+
+    /// What every read is estimated to say at `pos`; `None` outside the
+    /// tally's stretch.
+    pub fn estimate(&self, pos: u64) -> Option<Estimate> {
+        let c = self.counts(pos)?;
+        let Some(w) = &self.weighted else {
+            return Some(Estimate {
+                reference: c.reference,
+                aligned: f64::from(c.aligned),
+                bases: c.bases.map(f64::from),
+                deleted: f64::from(c.deleted),
+                inserted: f64::from(c.inserted),
+            });
+        };
+        let i = self.index(pos)?;
+        Some(Estimate {
+            reference: c.reference,
+            aligned: f64::from(w.aligned[i]),
+            bases: w.bases[i].map(f64::from),
+            deleted: f64::from(w.deleted[i]),
+            inserted: f64::from(w.inserted[i]),
+        })
+    }
+
+    /// The signal at `pos`, when it clears [`MIN_READS`] reads of the
+    /// sample and [`MIN_FRACTION`] of the estimate.
     fn signal(&self, pos: u64) -> Option<Signal> {
         let c = self.counts(pos)?;
         let (count, indel) = c.top();
@@ -348,7 +473,14 @@ impl Tally {
         if count < MIN_READS || depth == 0 {
             return None;
         }
-        let fraction = count as f32 / depth as f32;
+        let (fraction, indel) = match self.weighted {
+            None => (count as f32 / depth as f32, indel),
+            Some(_) => {
+                let e = self.estimate(pos)?;
+                let (top, indel) = e.top();
+                ((top / e.depth()) as f32, indel)
+            }
+        };
         (fraction >= MIN_FRACTION).then_some(Signal {
             pos,
             fraction,
@@ -385,21 +517,25 @@ impl Tally {
     /// where the reference base is A, C, G or T, indels per aligned base
     /// anywhere. `None` with no aligned base where the reference is known.
     pub fn summary(&self, a: u64, b: u64) -> Option<Summary> {
-        let (mut aligned, mut compared, mut mismatches, mut indels) = (0u64, 0u64, 0u64, 0u64);
+        let (mut aligned, mut compared, mut mismatches, mut indels) = (0.0, 0.0, 0.0, 0.0);
         for pos in self.within(a, b)? {
-            let (Some(i), Some(c)) = (self.index(pos), self.counts(pos)) else {
+            let (Some(i), Some(e)) = (self.index(pos), self.estimate(pos)) else {
                 continue;
             };
-            aligned += u64::from(c.aligned);
-            if c.reference.and_then(slot).is_some() {
-                compared += u64::from(c.aligned);
+            aligned += e.aligned;
+            if e.reference.and_then(slot).is_some() {
+                compared += e.aligned;
             }
-            mismatches += c.alt().iter().map(|&n| u64::from(n)).sum::<u64>();
-            indels += u64::from(self.deletion_starts[i] + c.inserted);
+            mismatches += e.alt().iter().sum::<f64>();
+            let starts = match &self.weighted {
+                Some(w) => f64::from(w.deletion_starts[i]),
+                None => f64::from(self.deletion_starts[i]),
+            };
+            indels += starts + e.inserted;
         }
-        (compared > 0).then(|| Summary {
-            mismatch_rate: mismatches as f64 / compared as f64,
-            indels_per_kb: indels as f64 * 1000.0 / aligned as f64,
+        (compared > 0.0).then(|| Summary {
+            mismatch_rate: mismatches / compared,
+            indels_per_kb: indels * 1000.0 / aligned,
         })
     }
 }
@@ -631,6 +767,50 @@ mod tests {
         assert_eq!(t.qualifying(4, 5), 1);
     }
 
+    /// The tally of `rs` from 1 to 20, read `i` standing for `w[i]` reads.
+    fn weighted(rs: &[Read], w: &[f32]) -> Tally {
+        Tally::with_edits(rs, Some(w), Some(REF), 1, 20).0.unwrap()
+    }
+
+    #[test]
+    fn weighted_reads_give_estimates_and_shares() {
+        // Three C reads standing for three each, six A reads for one each.
+        let rs = reads(9, |i| with(1, 10, if i < 3 { &[(5, b'C')] } else { &[] }));
+        let w: Vec<f32> = (0..9).map(|i| if i < 3 { 3.0 } else { 1.0 }).collect();
+        let t = weighted(&rs, &w);
+        assert!(t.is_estimate());
+        assert_eq!(t.counts(5).unwrap().bases, [6, 3, 0, 0], "read counts stay");
+        let e = t.estimate(5).unwrap();
+        assert_eq!(
+            (e.bases, e.aligned, e.depth()),
+            ([6.0, 9.0, 0.0, 0.0], 15.0, 15.0)
+        );
+        let s = t.strongest(1, 20).unwrap();
+        assert_eq!((s.pos, s.fraction), (5, 0.6));
+        let rate = t.summary(1, 20).unwrap().mismatch_rate;
+        assert!((rate - 9.0 / 150.0).abs() < 1e-9, "{rate}");
+    }
+
+    #[test]
+    fn a_heavy_read_alone_is_not_a_signal() {
+        let rs = reads(10, |i| with(1, 10, if i == 0 { &[(5, b'C')] } else { &[] }));
+        let w: Vec<f32> = (0..10).map(|i| if i == 0 { 10.0 } else { 1.0 }).collect();
+        assert_eq!(weighted(&rs, &w).strongest(1, 20), None);
+    }
+
+    #[test]
+    fn unweighted_estimates_are_the_counts() {
+        let rs = reads(4, |i| with(1, 10, if i == 0 { &[(5, b'C')] } else { &[] }));
+        let (t, _) = Tally::with_edits(&rs, None, Some(REF), 1, 20);
+        let t = t.unwrap();
+        assert!(!t.is_estimate());
+        let e = t.estimate(5).unwrap();
+        assert_eq!(
+            (e.bases, e.depth(), e.deleted),
+            ([3.0, 1.0, 0.0, 0.0], 4.0, 0.0)
+        );
+    }
+
     #[test]
     fn summary_rates() {
         let rs = reads(10, |i| match i {
@@ -728,7 +908,7 @@ mod tests {
                     r
                 })
                 .collect();
-            let (tally, all) = Tally::with_edits(&rs, reference, 1, 30);
+            let (tally, all) = Tally::with_edits(&rs, None, reference, 1, 30);
             assert_eq!(tally, Tally::of(&rs, reference, 1, 30), "{reference:?}");
             let apart: Vec<_> = rs.iter().map(|r| edits(r, reference)).collect();
             assert_eq!(all, apart, "{reference:?}");
@@ -804,7 +984,7 @@ mod tests {
         let edits_took = timer.elapsed();
         assert_eq!(all.len(), rs.len());
         let timer = std::time::Instant::now();
-        let (both, all_edits) = Tally::with_edits(&rs, reference, 1, len);
+        let (both, all_edits) = Tally::with_edits(&rs, None, reference, 1, len);
         let both_took = timer.elapsed();
         assert_eq!((both, all_edits), (t, all));
         eprintln!("tally {tally_took:?}, edits {edits_took:?}, both in one walk {both_took:?}");

@@ -39,7 +39,8 @@ pub use reference::Reference;
 pub use region::{Region, parse_region};
 pub use stretch::{Direction, Stretch, next_start};
 pub use tally::{
-    Counts, Edit, MIN_FRACTION, MIN_READS, ReadEdits, RefSlice, Signal, Summary, Tally, edits,
+    Counts, Edit, Estimate, MIN_FRACTION, MIN_READS, ReadEdits, RefSlice, Signal, Summary, Tally,
+    edits,
 };
 pub use window::Window;
 

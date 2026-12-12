@@ -117,7 +117,13 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                     bases,
                 });
                 let (tally, edits) = match &window.reads {
-                    Some(found) => Tally::with_edits(found, slice, region.start, region.end),
+                    Some(found) => Tally::with_edits(
+                        found,
+                        window.weights.as_deref(),
+                        slice,
+                        region.start,
+                        region.end,
+                    ),
                     None => (None, Vec::new()),
                 };
                 Loaded {
