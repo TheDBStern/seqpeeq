@@ -347,6 +347,9 @@ mod tests {
         "msa insert --row 1 --col 1 --seq=-",
         "msa remove --row 3 --col 27 --count 2",
         "msa sort --by identity",
+        "msa sort --by identity --to 'Homo sapiens'",
+        "msa sort --by identity --to=-odd",
+        "msa sort --by identity --to-row 3",
         "tree extract --mrca A --mrca B --out sub.nwk --seqs sub.fa --wrap 60",
         "tree extract --out all.nwk",
         "tree prune --tip 'Homo sapiens (human)'",
@@ -432,6 +435,7 @@ mod tests {
             "msa fill --cols 1 --with NN",
             "msa delete-cols --cols 0",
             "msa sort --by name",
+            "msa sort --by identity --to A --to-row 3",
         ] {
             assert!(
                 matches!(Command::parse_line(line), Err(Error::Parse(_))),
@@ -500,7 +504,19 @@ mod tests {
         prop_oneof![
             row_sel().prop_map(|rows| MsaCmd::DeleteRows { rows }),
             Just(MsaCmd::Sort {
-                by: SortKey::Identity
+                by: SortKey::Identity,
+                to: None,
+                to_row: None,
+            }),
+            text().prop_map(|to| MsaCmd::Sort {
+                by: SortKey::Identity,
+                to: Some(to),
+                to_row: None,
+            }),
+            (1usize..9).prop_map(|row| MsaCmd::Sort {
+                by: SortKey::Identity,
+                to: None,
+                to_row: Some(row),
             }),
             ranges().prop_map(|cols| MsaCmd::DeleteCols { cols }),
             (row_sel(), cols(), fill_char).prop_map(|(rows, cols, with)| MsaCmd::Fill {

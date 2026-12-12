@@ -13,7 +13,7 @@ use seqpeeq_core::{BamCmd, Command};
 use crate::app::App;
 use crate::app::bam::tests::id;
 use crate::ui::svg::{buffer_to_svg, swatch_svg};
-use crate::ui::tests::{render, settle, with_file};
+use crate::ui::tests::{keys, render, settle, with_file};
 
 const WIDTH: u16 = 100;
 const HEIGHT: u16 = 30;
@@ -81,6 +81,24 @@ fn scene_alignment() {
     view.cursor.col = 579;
     settle(&mut app);
     check("alignment", &mut app);
+}
+
+/// The alignment compared with one Omicron sequence and sorted by it, at
+/// the first site that groups it with the four others.
+fn scene_alignment_target() {
+    let mut app = showing("aln.fa");
+    let name = "Omicron_2021.5";
+    let (alignment, _) = app.alignment().unwrap();
+    let row = alignment.find_names(name).unwrap()[0];
+    let id = app.session.datasets()[app.active].id;
+    app.views.get_mut(&id).unwrap().cursor.row = row;
+    keys(&mut app, "ts");
+    settle(&mut app);
+    app.views.get_mut(&id).unwrap().cursor.row = 1;
+    keys(&mut app, "Vjjj}");
+    settle(&mut app);
+    assert!(app.status.starts_with("grouping site 1"), "{}", app.status);
+    check("alignment-target", &mut app);
 }
 
 fn scene_tree() {
@@ -184,6 +202,7 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
         ("coverage", fg(palette::DEPTH)),
         ("insertion", palette::INSERTION.bg.expect("a background")),
         ("selected", palette::SELECTED.bg.expect("a background")),
+        ("several", ratatui::style::Color::Indexed(palette::SEVERAL)),
         ("base-a", fg(palette::base(b'A'))),
         ("base-c", fg(palette::base(b'C'))),
         ("base-g", fg(palette::base(b'G'))),
@@ -216,6 +235,7 @@ fn scene_swatches() {
 #[test]
 fn screens_match_the_interface() {
     scene_alignment();
+    scene_alignment_target();
     scene_tree();
     scene_bam_bases();
     scene_bam_zoomed();
@@ -247,6 +267,7 @@ fn the_docs_name_only_swatches_there_are() {
 fn screens_hold_no_machine_paths() {
     for name in [
         "alignment",
+        "alignment-target",
         "tree",
         "bam-bases",
         "bam-zoomed",

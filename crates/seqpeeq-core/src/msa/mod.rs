@@ -1,5 +1,6 @@
 //! Alignments: a FASTA file read in place, under a layer of edits.
 
+pub(crate) mod compare;
 pub(crate) mod conservation;
 pub(crate) mod layer;
 pub mod name_match;
@@ -16,8 +17,9 @@ use std::sync::Arc;
 
 use regex::Regex;
 
+pub use compare::{Comparison, Differs, Mark, RowCount, Site, SiteFacts, SiteKind, Target};
 pub use conservation::Conservation;
-pub use name_match::{NameMatch, sequence_id};
+pub use name_match::{NameMatch, sequence_id, short_name};
 pub use overview::{SUMMARY_BYTES, Summary, Tally, summary_block};
 pub use shift::Shift;
 
@@ -328,8 +330,10 @@ impl Alignment {
             } => self
                 .plan_extract(rows, cols.as_ref(), *wrap, out)?
                 .run(&Progress::new()),
-            MsaCmd::Sort { by } => {
-                let sorted = self.plan_sort(*by)?.run(&Progress::new())?;
+            MsaCmd::Sort { by, to, to_row } => {
+                let sorted = self
+                    .plan_sort(*by, to.as_deref(), *to_row)?
+                    .run(&Progress::new())?;
                 Ok(self.commit_sort(&sorted))
             }
         }

@@ -2,13 +2,18 @@
 //! over SSH and inside tmux where 24-bit colour often does not.
 
 use ratatui::style::{Color, Modifier, Style};
-use seqpeeq_core::{Alphabet, Tally};
+use seqpeeq_core::{Alphabet, Differs, Mark, Tally};
 
 /// Cells that carry their column's conserved residue.
 pub const SHADE: Style = Style::new().bg(Color::Indexed(24)).fg(Color::Indexed(255));
 
 /// A stretch of reference marked with `v` or a drag on the ruler.
 pub const STRETCH: Style = Style::new().bg(Color::Indexed(23)).fg(Color::Indexed(255));
+
+/// The mark over a grouping site.
+pub const SITE: Style = Style::new()
+    .fg(Color::Indexed(214))
+    .add_modifier(Modifier::BOLD);
 
 /// Selected cells, names and ruler columns.
 /// A tip a search matched, or a collapsed clade holding one.
@@ -50,6 +55,21 @@ pub fn residue(alphabet: Alphabet, residue: u8) -> Style {
         None => Style::new().add_modifier(Modifier::DIM),
     }
 }
+
+/// A residue that differs from the target's: its own colour, or purple for
+/// the few amino acids that have none.
+pub fn difference(alphabet: Alphabet, base: u8) -> Style {
+    match residue(alphabet, base) {
+        Style { bg: None, .. } => Style::new()
+            .bg(Color::Indexed(SEVERAL))
+            .fg(Color::Indexed(16)),
+        style => style,
+    }
+}
+
+/// An overview cell holding several different residues that are not the
+/// target's.
+pub const SEVERAL: u8 = 140;
 
 /// A base with bases inserted just before it.
 pub const INSERTION: Style = Style::new().bg(Color::Indexed(93)).fg(Color::Indexed(255));
@@ -137,6 +157,23 @@ pub fn overview(tally: Tally, counted: bool) -> Style {
         UNCOUNTED
     };
     Style::new().bg(Color::Indexed(colour))
+}
+
+/// The ground of an overview in which only differences are coloured.
+pub const QUIET: u8 = 236;
+
+/// How an overview cell holding `mark` is drawn beside a target: in the
+/// colour of the residue that differs, however few do; otherwise grey, or
+/// without colour if it is more than half gaps. A selection shows only
+/// where nothing differs.
+pub fn mark(alphabet: Alphabet, mark: Mark, selected: bool) -> Style {
+    match mark.differs {
+        Differs::One(base) => difference(alphabet, base),
+        Differs::Several => Style::new().bg(Color::Indexed(SEVERAL)),
+        Differs::No if selected => SELECTED,
+        Differs::No if mark.is_gappy() => Style::new(),
+        Differs::No => Style::new().bg(Color::Indexed(QUIET)),
+    }
 }
 
 #[cfg(test)]

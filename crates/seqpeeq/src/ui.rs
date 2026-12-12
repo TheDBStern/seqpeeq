@@ -290,17 +290,21 @@ fn draw_tabs(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
     if let Some((alignment, view)) = app.alignment() {
         let layout = shown_layout(alignment, view, area);
+        let compared = app.compared();
+        let look = grid::Look {
+            colouring: app.colouring(),
+            conserved: app.conservation(),
+            target: compared.map(|compared| &*compared.target),
+            all: compared.and_then(|compared| compared.all.as_deref()),
+            sites: compared
+                .and_then(|compared| compared.sites.as_ref())
+                .filter(|sites| sites.group.is_some())
+                .map_or(&[], |sites| &sites.list),
+        };
         if view.zoom > 0 {
-            overview::draw_overview(
-                frame,
-                alignment,
-                view,
-                app.conservation(),
-                app.summary(),
-                area,
-            );
+            overview::draw_overview(frame, alignment, view, look, app.summary(), area);
         } else {
-            grid::draw_grid(frame, alignment, view, app.conservation(), &layout);
+            grid::draw_grid(frame, alignment, view, look, &layout);
         }
         // The terminal's own cursor marks the cursor cell.
         if matches!(app.mode, Mode::Normal | Mode::Edit(_))
@@ -360,6 +364,11 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
 pub fn info_text(app: &App) -> (String, String) {
     let mut left = String::new();
     let mut right = Vec::new();
+    // Cut short: the right half is drawn over the left.
+    let target = app.target_name().map(|name| grid::fit(name, 24));
+    if let Some(name) = &target {
+        right.push(format!("target {name}"));
+    }
     if let Some(busy) = &app.busy {
         right.push(job_text(&busy.label, busy.progress.fraction()));
     }
@@ -368,6 +377,12 @@ pub fn info_text(app: &App) -> (String, String) {
     }
     if let Some((_, _, progress)) = &app.summarising {
         right.push(job_text("summarising", progress.fraction()));
+    }
+    let comparing = app.comparing.as_ref().map(|(_, _, progress)| progress);
+    let grouping = app.grouping.as_ref().map(|grouping| &grouping.progress);
+    if let Some(progress) = comparing.or(grouping) {
+        let label = format!("comparing to {}", target.as_deref().unwrap_or("the target"));
+        right.push(job_text(&label, progress.fraction()));
     }
     if let Some((_, _, progress)) = &app.passing {
         right.push(job_text("coverage", progress.fraction()));
@@ -671,8 +686,7 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
     ("drag", "select"),
     ("right-click", "extend; pick name, col"),
     ("v", "select a block"),
-    ("V", "select rows"),
-    ("C", "select columns"),
+    ("V C", "select rows, columns"),
     ("Space", "pick a name, number"),
     ("Esc", "clear, stop typing"),
     ("d", "delete / gap"),
@@ -689,6 +703,8 @@ const HELP_ALIGNMENT: &[HelpRow] = &[
     ("c", "cycle colors"),
     ("[ ]", "name width"),
     ("s", "sort"),
+    ("t", "compare to this one"),
+    ("} {", "next, prev group site"),
 ];
 
 const HELP_ALIGNMENT_COMMANDS: &str =
@@ -1673,7 +1689,7 @@ pub(crate) mod tests {
         (app, dir)
     }
 
-    fn keys(app: &mut App, text: &str) {
+    pub(super) fn keys(app: &mut App, text: &str) {
         for c in text.chars() {
             app.handle_event(&Event::Key(KeyEvent::new(
                 KeyCode::Char(c),
@@ -1888,7 +1904,7 @@ pub(crate) mod tests {
             shaded(&app, &terminal, 0, 0) && !shaded(&app, &terminal, 3, 0),
             "what was column 2 is now column 1"
         );
-        view_mut(&mut app).cycle_colouring();
+        keys(&mut app, "c");
         let terminal = render(&app, 60, 9);
         assert!(!shaded(&app, &terminal, 0, 0), "by residue: no shading");
     }
@@ -1908,6 +1924,269 @@ pub(crate) mod tests {
             Color::Indexed(71)
         );
         assert!(app.outbox.is_empty() && app.conserved.is_empty());
+    }
+
+    /// Against t: a differs at 3 (T) and 8 (A); b has an N, a gap and gaps
+    /// at the end.
+    const TARGET: &str = ">a\nACTTACGA\n>t x\nACGTACGT\n>b\nNC-TAC--\n";
+
+    #[test]
+    fn differences_from_the_target_are_colored() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jt");
+        settle(&mut app);
+        let terminal = render(&app, 80, 12);
+        let cells = grid_of(&app).unwrap().cells;
+        let at = |row: u16, col: u16| &terminal.backend().buffer()[(cells.x + col, cells.y + row)];
+        assert_eq!(at(0, 2).bg, Color::Indexed(167), "T");
+        assert_eq!(at(0, 7).bg, Color::Indexed(71), "A");
+        for (row, col) in [(0, 0), (0, 3), (2, 0), (2, 1), (2, 2), (2, 7)] {
+            let cell = at(row, col);
+            assert_eq!(cell.bg, Color::Reset, "{row} {col}");
+            assert!(cell.modifier.contains(Modifier::DIM), "{row} {col}");
+        }
+        for col in 0..8 {
+            let cell = at(1, col);
+            assert_eq!((cell.bg, cell.modifier), (Color::Reset, Modifier::empty()));
+        }
+    }
+
+    #[test]
+    fn a_difference_keeps_its_color_when_selected() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jtk");
+        for select in ["V", "vllllllll"] {
+            view_mut(&mut app).clear_selection();
+            keys(&mut app, select);
+            settle(&mut app);
+            let terminal = render(&app, 80, 12);
+            let cells = grid_of(&app).unwrap().cells;
+            let bg = |col: u16| terminal.backend().buffer()[(cells.x + col, cells.y)].bg;
+            assert_eq!(bg(2), Color::Indexed(167));
+            assert_eq!(bg(1), Color::Indexed(240));
+        }
+        // Other colors mark the whole selection, as ever.
+        keys(&mut app, "c");
+        let terminal = render(&app, 80, 12);
+        let cells = grid_of(&app).unwrap().cells;
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(cells.x + 2, cells.y)].bg, Color::Indexed(240));
+    }
+
+    #[test]
+    fn the_targets_name_is_bold_and_in_the_info_row() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jt");
+        settle(&mut app);
+        let terminal = render(&app, 80, 12);
+        let names = grid_of(&app).unwrap().names;
+        let bold = |row: u16| {
+            let cell = &terminal.backend().buffer()[(names.x, names.y + row)];
+            cell.modifier.contains(Modifier::BOLD)
+        };
+        assert_eq!([bold(0), bold(1), bold(2)], [false, true, false]);
+        assert_eq!(info_text(&app).1, "target t");
+    }
+
+    /// The target and a relative with one T for a G, in column 301 of 600.
+    fn one_snp() -> String {
+        let row = "ACGT".repeat(150);
+        let mut other = row.clone();
+        other.replace_range(302..303, "T");
+        format!(">t\n{row}\n>r\n{other}\n")
+    }
+
+    /// The overview's background at a line and cell, and the text of a line.
+    fn overview_cell(app: &App, line: u16, cell: u16) -> Color {
+        let layout = overview_layout(app);
+        let terminal = render(app, 80, 12);
+        terminal.backend().buffer()[(layout.cells.x + cell, layout.cells.y + line)].bg
+    }
+
+    fn overview_line(app: &App, line: u16) -> String {
+        let layout = overview_layout(app);
+        rows(&render(app, 80, 12))[(layout.cells.y + line) as usize].clone()
+    }
+
+    #[test]
+    fn one_difference_marks_a_cell_however_wide() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let per_cell = app.alignment().unwrap().1.scale.cols;
+        assert_eq!(per_cell, 16);
+        let at = (302 / per_cell) as u16;
+        assert_eq!(overview_cell(&app, 1, at), Color::Indexed(167));
+        for (line, cell) in [(1, at - 1), (1, at + 1), (0, at)] {
+            assert_eq!(overview_cell(&app, line, cell), Color::Indexed(236));
+        }
+        let line = overview_line(&app, 1);
+        assert_eq!(line.split_whitespace().collect::<Vec<_>>(), ["2", "r", "1"]);
+    }
+
+    #[test]
+    fn the_targets_own_line_has_no_number() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let line = overview_line(&app, 0);
+        assert_eq!(line.trim_end(), "1 t", "{line}");
+    }
+
+    #[test]
+    fn the_targets_name_is_bold_zoomed_out_too() {
+        let bold = |app: &App, line: u16| {
+            let names = overview_layout(app).names;
+            let terminal = render(app, 80, 12);
+            let cell = &terminal.backend().buffer()[(names.x, names.y + line)];
+            cell.modifier.contains(Modifier::BOLD)
+        };
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert!(bold(&app, 0) && !bold(&app, 1));
+        // A line of several sequences, the target among them.
+        let (mut app, _dir) = with_text(&tall());
+        keys(&mut app, "jjtz");
+        settle(&mut app);
+        assert!(app.alignment().unwrap().1.scale.rows > 2);
+        assert!(bold(&app, 0) && !bold(&app, 1));
+    }
+
+    #[test]
+    fn several_bases_in_a_cell_are_purple() {
+        let mut text = one_snp();
+        // Right after the T, an A for the target's T.
+        let at = text.rfind("ACTT").unwrap();
+        text.replace_range(at + 3..at + 4, "A");
+        let (mut app, _dir) = with_text(&text);
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert_eq!(
+            overview_cell(&app, 1, 302 / 16),
+            Color::Indexed(palette::SEVERAL)
+        );
+    }
+
+    #[test]
+    fn a_line_of_several_sequences_shows_the_most_differences() {
+        let (mut app, _dir) = with_text(&tall());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert!(app.alignment().unwrap().1.scale.rows > 1);
+        // n7 is all T: 15 of its 20 bases differ.
+        let line = overview_line(&app, 0);
+        assert!(line.contains("n0 +7"), "{line}");
+        assert!(line.trim_end().ends_with("  15"), "{line}");
+        assert_eq!(overview_cell(&app, 0, 0), Color::Indexed(167));
+        assert_eq!(overview_cell(&app, 1, 0), Color::Indexed(236));
+        assert!(overview_line(&app, 1).trim_end().ends_with("   0"));
+    }
+
+    #[test]
+    fn the_overview_waits_for_the_comparison() {
+        let (mut app, _dir) = with_text(&one_snp());
+        app.inline_cells = 0;
+        keys(&mut app, "tz");
+        app.pump();
+        assert!(overview_line(&app, 1).contains('…'));
+        // One sequence a line can be marked without it.
+        assert_eq!(overview_cell(&app, 1, 302 / 16), Color::Indexed(167));
+        assert!(
+            !app.outbox
+                .iter()
+                .any(|r| matches!(r, crate::app::Request::Conserve { .. })),
+            "no count of columns is needed"
+        );
+    }
+
+    #[test]
+    fn other_colors_keep_the_overview_as_it_was() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tzc");
+        settle(&mut app);
+        assert_eq!(
+            overview_cell(&app, 1, 302 / 16),
+            Color::Indexed(palette::RAMP[4])
+        );
+        assert!(overview_line(&app, 1).contains("99%"));
+    }
+
+    #[test]
+    fn marks_keep_their_color_when_selected() {
+        let (mut app, _dir) = with_text(&one_snp());
+        keys(&mut app, "tzjV");
+        settle(&mut app);
+        assert_eq!(overview_cell(&app, 1, 302 / 16), Color::Indexed(167));
+        assert_eq!(overview_cell(&app, 1, 0), Color::Indexed(240));
+    }
+
+    /// The text of a ruler, from its first cell on.
+    fn ruler_text(app: &App, ruler: Rect) -> String {
+        let terminal = render(app, 80, 12);
+        let buffer = terminal.backend().buffer();
+        let cells = (ruler.left()..ruler.right()).map(|x| buffer[(x, ruler.y)].symbol());
+        cells.collect::<String>().trim_end().to_string()
+    }
+
+    #[test]
+    fn grouping_sites_are_marked_on_the_ruler() {
+        // t and r share a C in column 3 and a gap in columns 5-7.
+        let (mut app, _dir) =
+            with_text(">t\nACCT---ACGTT\n>r\nACCT---ACGTT\n>1\nACTTGGGACGTT\n>2\nACTTGGGACGTT\n");
+        keys(&mut app, "tj");
+        settle(&mut app);
+        let ruler = grid_of(&app).unwrap().ruler;
+        assert_eq!(ruler_text(&app, ruler), "1        10");
+        keys(&mut app, " ");
+        settle(&mut app);
+        assert_eq!(ruler_text(&app, ruler), "1 ▼ ▼▼▼  10");
+        // A site wins over a number it would cut.
+        keys(&mut app, "l");
+        view_mut(&mut app).left = 1;
+        assert_eq!(ruler_text(&app, ruler), " ▼ ▼▼▼  10");
+        // With the picks gone there is no group to mark sites for.
+        view_mut(&mut app).clear_selection();
+        settle(&mut app);
+        assert!(!ruler_text(&app, ruler).contains('▼'));
+    }
+
+    #[test]
+    fn a_mark_never_cuts_a_column_number() {
+        // The site is in column 11, under the second digit of "10".
+        let (mut app, _dir) =
+            with_text(">t\nACGTACGTACCTACGT\n>r\nACGTACGTACCTACGT\n>1\nACGTACGTACTTACGT\n");
+        keys(&mut app, "tj ");
+        settle(&mut app);
+        let ruler = grid_of(&app).unwrap().ruler;
+        assert_eq!(ruler_text(&app, ruler), "1         ▼");
+    }
+
+    #[test]
+    fn wrapped_and_zoomed_out_rulers_mark_sites_too() {
+        // Sites in columns 1 and 301 of 600.
+        let row = "ACGT".repeat(150);
+        let mut other = row.clone();
+        other.replace_range(0..1, "T");
+        other.replace_range(300..301, "T");
+        let (mut app, _dir) = with_text(&format!(">t\n{row}\n>r\n{row}\n>a\n{other}\n"));
+        keys(&mut app, "tj W");
+        settle(&mut app);
+        let layout = grid_of(&app).unwrap();
+        assert!(layout.bands > 1);
+        view_mut(&mut app).left = 300 - layout.cells.width as usize;
+        assert_eq!(ruler_text(&app, layout.band(0).ruler).find('▼'), None);
+        assert!(ruler_text(&app, layout.band(1).ruler).starts_with('▼'));
+        keys(&mut app, "z");
+        settle(&mut app);
+        let per_cell = app.alignment().unwrap().1.scale.cols;
+        let marks: Vec<usize> = ruler_text(&app, overview_layout(&app).ruler)
+            .chars()
+            .enumerate()
+            .filter(|&(_, c)| c == '▼')
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(marks, [0, 300 / per_cell]);
     }
 
     #[test]
@@ -2156,8 +2435,9 @@ pub(crate) mod tests {
             "Home End",
             "right-click",
             "v │ select a block",
-            "V │ select rows",
-            "C │ select columns",
+            "V C │ select rows, columns",
+            "t │ compare to this one",
+            "} { │ next, prev group site",
             "Esc",
             "u U │ undo, redo",
             "R │ type over",

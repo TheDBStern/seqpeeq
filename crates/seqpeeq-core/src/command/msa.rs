@@ -46,7 +46,8 @@ impl RowSel {
 /// What `msa sort` orders the rows by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SortKey {
-    /// The share of columns with a majority residue where a row carries it
+    /// The share of columns where a row carries the majority residue, or the
+    /// residue of the sequence given
     Identity,
 }
 
@@ -137,10 +138,17 @@ pub enum MsaCmd {
         #[arg(long)]
         tree: bool,
     },
-    /// Reorder the sequences by identity to the consensus.
+    /// Reorder the sequences by identity to the consensus, or to one
+    /// sequence with `--to` or `--to-row`.
     Sort {
         #[arg(long, value_enum)]
         by: SortKey,
+        /// Compare with the sequence of this name, or with this ID
+        #[arg(long, allow_hyphen_values = true, conflicts_with = "to_row")]
+        to: Option<String>,
+        /// Compare with the sequence in this row
+        #[arg(long)]
+        to_row: Option<usize>,
     },
 }
 
@@ -218,7 +226,15 @@ impl MsaCmd {
                     words.switch("--tree");
                 }
             }
-            MsaCmd::Sort { by } => words.flag("--by", by.word()),
+            MsaCmd::Sort { by, to, to_row } => {
+                words.flag("--by", by.word());
+                if let Some(to) = to {
+                    words.flag("--to", to);
+                }
+                if let Some(row) = to_row {
+                    words.flag("--to-row", row);
+                }
+            }
         }
         Ok(())
     }
