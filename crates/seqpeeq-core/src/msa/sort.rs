@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 
 use super::conservation::BLOCK;
-use super::{Alignment, Applied, NameMatch, RowCount, Target, View, count, invalid, sequence_id};
+use super::{Alignment, Applied, NameMatch, RowCount, Target, View, count, invalid, short_name};
 use crate::bam::grouped;
 use crate::command::msa::SortKey;
 use crate::progress::Progress;
@@ -28,14 +28,6 @@ pub(crate) struct Sorted {
     pub first: Option<usize>,
     /// What the rows were sorted by and what that showed, for the messages.
     tail: String,
-}
-
-/// A name as messages give it: its ID, unless that is empty.
-pub(crate) fn short_name(name: &str) -> &str {
-    match sequence_id(name) {
-        "" => name,
-        id => id,
-    }
 }
 
 impl Alignment {

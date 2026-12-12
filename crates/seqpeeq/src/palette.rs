@@ -51,6 +51,21 @@ pub fn residue(alphabet: Alphabet, residue: u8) -> Style {
     }
 }
 
+/// A residue that differs from the target's: its own colour, or purple for
+/// the few amino acids that have none.
+pub fn difference(alphabet: Alphabet, base: u8) -> Style {
+    match residue(alphabet, base) {
+        Style { bg: None, .. } => Style::new()
+            .bg(Color::Indexed(SEVERAL))
+            .fg(Color::Indexed(16)),
+        style => style,
+    }
+}
+
+/// An overview cell holding several different residues that are not the
+/// target's.
+pub const SEVERAL: u8 = 140;
+
 /// A base with bases inserted just before it.
 pub const INSERTION: Style = Style::new().bg(Color::Indexed(93)).fg(Color::Indexed(255));
 

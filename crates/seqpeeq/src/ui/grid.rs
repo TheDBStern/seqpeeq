@@ -4,7 +4,7 @@
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{Alignment, Conservation};
+use seqpeeq_core::{Alignment, Conservation, Target};
 use unicode_width::UnicodeWidthChar;
 
 use crate::msa_view::{Cell, Colouring, MsaView, Pending, Shape};
@@ -257,21 +257,29 @@ pub(super) fn fit(text: &str, width: usize) -> String {
     out
 }
 
+/// What the residues are coloured by.
+#[derive(Clone, Copy)]
+pub struct Look<'a> {
+    pub colouring: Colouring,
+    /// The count of columns to shade by, when one is ready.
+    pub conserved: Option<&'a Conservation>,
+    /// The sequence the others are compared with, if there is one.
+    pub target: Option<&'a Target>,
+}
+
 /// Draw the alignment in `layout`, each band of it carrying on the columns
 /// of the one above. Only the rows and columns on screen are read, so the
 /// cost does not depend on the size of the alignment.
-///
-/// `conserved` is the count of columns to shade by, when one is ready.
 pub fn draw_grid(
     frame: &mut Frame,
     alignment: &Alignment,
     view: &MsaView,
-    conserved: Option<&Conservation>,
+    look: Look,
     layout: &GridLayout,
 ) {
     for k in 0..layout.bands {
         let left = band_left(layout, view, k);
-        draw_band(frame, alignment, view, conserved, layout.band(k), left);
+        draw_band(frame, alignment, view, look, layout.band(k), left);
     }
 }
 
@@ -280,7 +288,7 @@ fn draw_band(
     frame: &mut Frame,
     alignment: &Alignment,
     view: &MsaView,
-    conserved: Option<&Conservation>,
+    look: Look,
     layout: GridLayout,
     left: usize,
 ) {
@@ -333,7 +341,7 @@ fn draw_band(
     }
 
     // A file whose sequences differ in length has no columns to compare.
-    let colouring = match view.colouring {
+    let colouring = match look.colouring {
         Colouring::Conserved if !alignment.is_aligned() => Colouring::Residue,
         chosen => chosen,
     };
@@ -355,6 +363,7 @@ fn draw_band(
         }
         let y = cells.y + line;
         let marked = whole_rows && is_selected(Cell { row, col: 0 });
+        let is_target = look.target.is_some_and(|target| target.row() == row);
         if numbers.width > 1 {
             let width = numbers.width as usize - 1;
             let number = format!("{:>width$}", row + 1);
@@ -367,11 +376,13 @@ fn draw_band(
             let found = view.search.as_ref().is_some_and(|search| {
                 search.revision == alignment.revision() && search.is_match(row)
             });
-            let style = if found {
-                Style::new().add_modifier(Modifier::UNDERLINED)
-            } else {
-                Style::new()
-            };
+            let mut style = Style::new();
+            if found {
+                style = style.add_modifier(Modifier::UNDERLINED);
+            }
+            if is_target {
+                style = style.add_modifier(Modifier::BOLD);
+            }
             buffer.set_stringn(names.x, y, name, width, style);
         }
         if marked {
@@ -388,12 +399,20 @@ fn draw_band(
         alignment.residues(row, on_screen, &mut residues);
         for (offset, &residue) in residues.iter().enumerate() {
             let col = left + offset;
+            let differs = look
+                .target
+                .filter(|_| colouring == Colouring::Differences)
+                .and_then(|target| target.difference(col, residue));
             let style = match colouring {
+                // In a selection too, or what sets it apart would not show.
+                _ if let Some(base) = differs => palette::difference(alignment.alphabet(), base),
                 _ if is_selected(Cell { row, col }) => palette::SELECTED,
                 Colouring::Plain => Style::new(),
                 Colouring::Residue => palette::residue(alignment.alphabet(), residue),
                 // Plain until the count is ready, and where it says no.
-                Colouring::Conserved => match conserved {
+                Colouring::Differences if is_target => Style::new(),
+                Colouring::Differences => dim,
+                Colouring::Conserved => match look.conserved {
                     Some(found) if found.matches(col, residue) => palette::SHADE,
                     _ => Style::new(),
                 },

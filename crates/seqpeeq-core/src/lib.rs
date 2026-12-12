@@ -28,7 +28,7 @@ pub use log::SessionLog;
 pub use msa::{
     Alignment, Alphabet, Comparison, Conservation, Differs, Mark, NameMatch, RowCount,
     SUMMARY_BYTES, Shift, Site, SiteFacts, SiteKind, Summary, Tally, Target, View, sequence_id,
-    summary_block,
+    short_name, summary_block,
 };
 pub use progress::Progress;
 pub use ranges::Ranges;

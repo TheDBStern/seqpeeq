@@ -300,7 +300,12 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
                 area,
             );
         } else {
-            grid::draw_grid(frame, alignment, view, app.conservation(), &layout);
+            let look = grid::Look {
+                colouring: app.colouring(),
+                conserved: app.conservation(),
+                target: app.compared().map(|compared| &*compared.target),
+            };
+            grid::draw_grid(frame, alignment, view, look, &layout);
         }
         // The terminal's own cursor marks the cursor cell.
         if matches!(app.mode, Mode::Normal | Mode::Edit(_))
@@ -360,6 +365,11 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
 pub fn info_text(app: &App) -> (String, String) {
     let mut left = String::new();
     let mut right = Vec::new();
+    // Cut short: the right half is drawn over the left.
+    let target = app.target_name().map(|name| grid::fit(name, 24));
+    if let Some(name) = &target {
+        right.push(format!("target {name}"));
+    }
     if let Some(busy) = &app.busy {
         right.push(job_text(&busy.label, busy.progress.fraction()));
     }
@@ -368,6 +378,10 @@ pub fn info_text(app: &App) -> (String, String) {
     }
     if let Some((_, _, progress)) = &app.summarising {
         right.push(job_text("summarising", progress.fraction()));
+    }
+    if let Some((_, _, progress)) = &app.comparing {
+        let label = format!("comparing to {}", target.as_deref().unwrap_or("the target"));
+        right.push(job_text(&label, progress.fraction()));
     }
     if let Some((_, _, progress)) = &app.passing {
         right.push(job_text("coverage", progress.fraction()));
@@ -1888,7 +1902,7 @@ pub(crate) mod tests {
             shaded(&app, &terminal, 0, 0) && !shaded(&app, &terminal, 3, 0),
             "what was column 2 is now column 1"
         );
-        view_mut(&mut app).cycle_colouring();
+        keys(&mut app, "c");
         let terminal = render(&app, 60, 9);
         assert!(!shaded(&app, &terminal, 0, 0), "by residue: no shading");
     }
@@ -1908,6 +1922,68 @@ pub(crate) mod tests {
             Color::Indexed(71)
         );
         assert!(app.outbox.is_empty() && app.conserved.is_empty());
+    }
+
+    /// Against t: a differs at 3 (T) and 8 (A); b has an N, a gap and gaps
+    /// at the end.
+    const TARGET: &str = ">a\nACTTACGA\n>t x\nACGTACGT\n>b\nNC-TAC--\n";
+
+    #[test]
+    fn differences_from_the_target_are_colored() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jt");
+        settle(&mut app);
+        let terminal = render(&app, 80, 12);
+        let cells = grid_of(&app).unwrap().cells;
+        let at = |row: u16, col: u16| &terminal.backend().buffer()[(cells.x + col, cells.y + row)];
+        assert_eq!(at(0, 2).bg, Color::Indexed(167), "T");
+        assert_eq!(at(0, 7).bg, Color::Indexed(71), "A");
+        for (row, col) in [(0, 0), (0, 3), (2, 0), (2, 1), (2, 2), (2, 7)] {
+            let cell = at(row, col);
+            assert_eq!(cell.bg, Color::Reset, "{row} {col}");
+            assert!(cell.modifier.contains(Modifier::DIM), "{row} {col}");
+        }
+        for col in 0..8 {
+            let cell = at(1, col);
+            assert_eq!((cell.bg, cell.modifier), (Color::Reset, Modifier::empty()));
+        }
+    }
+
+    #[test]
+    fn a_difference_keeps_its_color_when_selected() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jtk");
+        for select in ["V", "vllllllll"] {
+            view_mut(&mut app).clear_selection();
+            keys(&mut app, select);
+            settle(&mut app);
+            let terminal = render(&app, 80, 12);
+            let cells = grid_of(&app).unwrap().cells;
+            let bg = |col: u16| terminal.backend().buffer()[(cells.x + col, cells.y)].bg;
+            assert_eq!(bg(2), Color::Indexed(167));
+            assert_eq!(bg(1), Color::Indexed(240));
+        }
+        // Other colors mark the whole selection, as ever.
+        keys(&mut app, "c");
+        let terminal = render(&app, 80, 12);
+        let cells = grid_of(&app).unwrap().cells;
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(cells.x + 2, cells.y)].bg, Color::Indexed(240));
+    }
+
+    #[test]
+    fn the_targets_name_is_bold_and_in_the_info_row() {
+        let (mut app, _dir) = with_text(TARGET);
+        keys(&mut app, "jt");
+        settle(&mut app);
+        let terminal = render(&app, 80, 12);
+        let names = grid_of(&app).unwrap().names;
+        let bold = |row: u16| {
+            let cell = &terminal.backend().buffer()[(names.x, names.y + row)];
+            cell.modifier.contains(Modifier::BOLD)
+        };
+        assert_eq!([bold(0), bold(1), bold(2)], [false, true, false]);
+        assert_eq!(info_text(&app).1, "target t");
     }
 
     #[test]

@@ -10,9 +10,9 @@ use std::sync::Arc;
 use ratatui::layout::Size;
 use seqpeeq_core::bam::{BamDoc, BamSource, Coverage, Direction, Read, Stretch};
 use seqpeeq_core::{
-    Alignment, Command, Conservation, Dataset, Error, Finished, HelpPage, Job, MsaCmd, NodeId,
-    NodeSel, Progress, Ranges, Session, SortKey, Started, Summary, TreeCmd, TreeDoc, View,
-    help_request, summary_block,
+    Alignment, Command, Comparison, Conservation, Dataset, Error, Finished, HelpPage, Job, MsaCmd,
+    NodeId, NodeSel, Progress, Ranges, Session, SortKey, Started, Summary, Target, TreeCmd,
+    TreeDoc, View, help_request, summary_block,
 };
 
 use crate::bam_view::{BamView, Loaded, Want};
@@ -26,9 +26,12 @@ use crate::ui;
 use crate::ui::grid::{self, Hit};
 use crate::zoom::{self, Scale};
 
+use target::Compared;
+
 mod axis;
 pub(crate) mod bam;
 pub(crate) mod link;
+pub(crate) mod target;
 
 pub enum Mode {
     Normal,
@@ -243,6 +246,15 @@ pub enum Request {
         conserved: Conservation,
         progress: Arc<Progress>,
     },
+    /// Compare every row of one state of an alignment with its target.
+    Compare {
+        /// The [`Dataset::id`] of the alignment.
+        dataset: u64,
+        view: View,
+        /// The target in that state.
+        target: Arc<Target>,
+        progress: Arc<Progress>,
+    },
     /// Read the depth, and perhaps the reads, of one stretch of a BAM.
     Window {
         dataset: u64,
@@ -295,6 +307,7 @@ impl Request {
             Request::Run(job) => job.progress(),
             Request::Conserve { progress, .. }
             | Request::Summarise { progress, .. }
+            | Request::Compare { progress, .. }
             | Request::Window { progress, .. }
             | Request::Pass { progress, .. }
             | Request::Gather { progress, .. }
@@ -316,6 +329,11 @@ pub enum Done {
     Summary {
         dataset: u64,
         result: Option<Summary>,
+    },
+    /// Every row compared with the target; `None` if it was cancelled.
+    Comparison {
+        dataset: u64,
+        result: Option<Comparison>,
     },
     /// A window of a BAM, read for the view whose generation it names.
     Window {
@@ -409,6 +427,12 @@ pub struct App {
     /// The summary being made in the background: the dataset, the
     /// revision, and its progress.
     pub summarising: Option<(u64, u64, Arc<Progress>)>,
+    /// What each alignment with a target is compared with, by
+    /// [`Dataset::id`].
+    pub compared: HashMap<u64, Compared>,
+    /// The comparison running in the background: the dataset, the
+    /// revision, and its progress.
+    pub comparing: Option<(u64, u64, Arc<Progress>)>,
     /// Where the user is in each open BAM, by [`Dataset::id`].
     pub bams: HashMap<u64, BamView>,
     /// Each contig's coverage, by dataset and contig: whole once its pass
@@ -466,6 +490,8 @@ impl App {
             counting: None,
             summaries: HashMap::new(),
             summarising: None,
+            compared: HashMap::new(),
+            comparing: None,
             bams: HashMap::new(),
             passes: HashMap::new(),
             passing: None,
@@ -504,6 +530,8 @@ impl App {
             }
             self.report(ran, true);
         }
+        // First: without a target other colors are drawn, which need counts.
+        self.refresh_comparison();
         self.refresh_conservation();
         self.refresh_summary();
     }
@@ -590,8 +618,13 @@ impl App {
             return;
         };
         // The overview's colours and scores need the count, whatever the
-        // grid's colouring.
-        if (view.colouring != Colouring::Conserved && view.zoom == 0) || !alignment.is_aligned() {
+        // grid's colouring, unless they are of differences from a target.
+        let counted = match self.colouring() {
+            Colouring::Conserved => true,
+            Colouring::Differences => false,
+            Colouring::Residue | Colouring::Plain => view.zoom > 0,
+        };
+        if !counted || !alignment.is_aligned() {
             return;
         }
         let (id, revision) = (dataset.id, alignment.revision());
@@ -721,7 +754,10 @@ impl App {
         if let Some(busy) = &self.busy {
             busy.progress.cancel();
         }
-        for (_, _, progress) in [&self.counting, &self.summarising].into_iter().flatten() {
+        for (_, _, progress) in [&self.counting, &self.summarising, &self.comparing]
+            .into_iter()
+            .flatten()
+        {
             progress.cancel();
         }
         if let Some((_, _, progress)) = &self.passing {
@@ -792,6 +828,7 @@ impl App {
                     self.conserved.insert(dataset, found);
                 }
             }
+            Done::Comparison { dataset, result } => self.comparison_done(dataset, result),
             Done::Window {
                 dataset,
                 generation,
@@ -1045,7 +1082,12 @@ impl App {
         self.sync_bams();
         self.conserved.retain(|id, _| open.contains(id));
         self.summaries.retain(|id, _| open.contains(id));
-        for job in [&mut self.counting, &mut self.summarising] {
+        self.compared.retain(|id, _| open.contains(id));
+        for job in [
+            &mut self.counting,
+            &mut self.summarising,
+            &mut self.comparing,
+        ] {
             if let Some((id, _, progress)) = job
                 && !open.contains(id)
             {
@@ -1061,6 +1103,7 @@ impl App {
         self.busy.is_some()
             || self.counting.is_some()
             || self.summarising.is_some()
+            || self.comparing.is_some()
             || self.passing.is_some()
             || self.reading.is_some()
             || self.jumping.is_some()
@@ -1842,6 +1885,8 @@ impl App {
             KeyCode::Char('u') => return self.act(Command::Undo),
             KeyCode::Char('U') => return self.act(Command::Redo),
             KeyCode::Char('W') => return self.cycle_wrap(),
+            KeyCode::Char('t') => return self.toggle_target(),
+            KeyCode::Char('c') => return self.cycle_colouring(),
             KeyCode::Char('s') => {
                 return self.act(Command::Msa(MsaCmd::Sort {
                     by: SortKey::Identity,
@@ -1893,7 +1938,6 @@ impl App {
                 _ => SelKind::Cols,
             }),
             KeyCode::Char(' ') => view.space(aln),
-            KeyCode::Char('c') => view.cycle_colouring(),
             KeyCode::Char('[') => view.widen_names(-1),
             KeyCode::Char(']') => view.widen_names(1),
             _ => return,
@@ -2707,15 +2751,15 @@ mod tests {
     use std::path::PathBuf;
     use tempfile::TempDir;
 
-    fn press(code: KeyCode) -> Event {
+    pub(super) fn press(code: KeyCode) -> Event {
         Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
-    fn key(c: char) -> Event {
+    pub(super) fn key(c: char) -> Event {
         press(KeyCode::Char(c))
     }
 
-    fn type_str(app: &mut App, text: &str) {
+    pub(super) fn type_str(app: &mut App, text: &str) {
         for c in text.chars() {
             app.handle_event(&key(c));
         }
@@ -2748,7 +2792,7 @@ mod tests {
         }
     }
 
-    fn enter(app: &mut App) {
+    pub(super) fn enter(app: &mut App) {
         app.handle_event(&press(KeyCode::Enter));
         settle(app);
     }
@@ -2987,7 +3031,7 @@ mod tests {
     const SORTABLE_TREE: &str = "((r2,r3),r1);";
 
     /// The names of the visible alignment's rows, top to bottom.
-    fn row_names(app: &App) -> Vec<String> {
+    pub(super) fn row_names(app: &App) -> Vec<String> {
         let (alignment, _) = app.alignment().unwrap();
         (0..alignment.rows())
             .map(|row| alignment.name(row).to_string())
@@ -3437,7 +3481,7 @@ mod tests {
     }
 
     /// The view of the alignment on the visible tab.
-    fn view(app: &App) -> &MsaView {
+    pub(super) fn view(app: &App) -> &MsaView {
         app.alignment().expect("an alignment is shown").1
     }
 
@@ -3809,7 +3853,7 @@ mod tests {
     }
 
     /// An app showing `text`, saved as `a.fa`, on an 80 x 12 screen.
-    fn with_text(text: &str) -> (App, TempDir) {
+    pub(super) fn with_text(text: &str) -> (App, TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.fa");
         fs::write(&path, text).unwrap();
@@ -3824,7 +3868,7 @@ mod tests {
     }
 
     /// The newest line of the log.
-    fn last(app: &App) -> &str {
+    pub(super) fn last(app: &App) -> &str {
         app.session.history().last().unwrap()
     }
 

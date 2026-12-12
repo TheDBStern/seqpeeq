@@ -19,7 +19,7 @@ use regex::Regex;
 
 pub use compare::{Comparison, Differs, Mark, RowCount, Site, SiteFacts, SiteKind, Target};
 pub use conservation::Conservation;
-pub use name_match::{NameMatch, sequence_id};
+pub use name_match::{NameMatch, sequence_id, short_name};
 pub use overview::{SUMMARY_BYTES, Summary, Tally, summary_block};
 pub use shift::Shift;
 

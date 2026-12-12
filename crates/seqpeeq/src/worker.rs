@@ -97,6 +97,15 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
             dataset,
             result: view.summary(&conserved, &progress),
         }),
+        Request::Compare {
+            dataset,
+            view,
+            target,
+            progress,
+        } => send(Done::Comparison {
+            dataset,
+            result: view.compare(&target, &progress),
+        }),
         Request::Window {
             dataset,
             generation,
