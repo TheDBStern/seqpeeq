@@ -62,7 +62,9 @@ impl<T> Ord for Kept<T> {
 
 /// Keeps every item offered while there are at most `limit`; past that,
 /// the `per_bin` items with the smallest hashes in each bin of
-/// [`SAMPLE_BIN`] bases.
+/// [`SAMPLE_BIN`] bases. Should items starting before the stretch (long
+/// reads) fill so many bins that twice `limit` are kept, `per_bin` shrinks
+/// to share `limit` among the bins with items.
 pub(crate) struct Sampler<T> {
     limit: usize,
     per_bin: usize,
@@ -73,6 +75,8 @@ pub(crate) struct Sampler<T> {
     bins: BTreeMap<u64, BinaryHeap<Kept<T>>>,
     /// Past `limit`: how many items each bin was offered.
     offered_in: BTreeMap<u64, u64>,
+    /// Past `limit`: the items in `bins`.
+    kept: usize,
     /// Whether an item was left out.
     dropped: bool,
 }
@@ -90,6 +94,7 @@ impl<T> Sampler<T> {
             all: Some(Vec::new()),
             bins: BTreeMap::new(),
             offered_in: BTreeMap::new(),
+            kept: 0,
             dropped: false,
         }
     }
@@ -119,6 +124,7 @@ impl<T> Sampler<T> {
             for (start, kept) in self.all.take().unwrap_or_default() {
                 self.place(start, kept);
             }
+            self.bound();
         }
         let per_bin = self.per_bin;
         *self.offered_in.entry(start / SAMPLE_BIN).or_default() += 1;
@@ -134,11 +140,34 @@ impl<T> Sampler<T> {
             if heap.len() > per_bin {
                 heap.pop();
                 self.dropped = true;
+            } else {
+                self.kept += 1;
+                self.bound();
             }
         } else {
             self.dropped = true;
         }
         Ok(())
+    }
+
+    /// With more than twice `limit` kept, share `limit` among the bins
+    /// with items instead, dropping each bin's largest past that.
+    fn bound(&mut self) {
+        if self.kept <= self.limit.saturating_mul(2) {
+            return;
+        }
+        let per_bin = (self.limit / self.bins.len().max(1)).max(1);
+        if per_bin >= self.per_bin {
+            return;
+        }
+        self.per_bin = per_bin;
+        for heap in self.bins.values_mut() {
+            while heap.len() > per_bin {
+                heap.pop();
+                self.kept -= 1;
+                self.dropped = true;
+            }
+        }
     }
 
     /// Put an item already built in its bin, dropping the bin's largest
@@ -150,6 +179,8 @@ impl<T> Sampler<T> {
         if heap.len() > self.per_bin {
             heap.pop();
             self.dropped = true;
+        } else {
+            self.kept += 1;
         }
     }
 
@@ -213,6 +244,18 @@ mod tests {
         let (kept, weights) = weighted(Sampler::new(500, 20), &offers);
         assert_eq!(kept, [0, 1, 30]);
         assert_eq!(weights, Some(vec![15.0, 15.0, 1.0]));
+    }
+
+    #[test]
+    fn items_from_far_upstream_keep_the_total_bounded() {
+        // A 240 bp stretch (5 bins, 200 a bin) overlapped by long items
+        // starting in 300 bins before it, 10 in each: all 3,000 would fit.
+        let offers: Vec<(u64, u64)> = (0..3000).map(|i| (i / 10 * 50, i * 7919 % 3001)).collect();
+        let (kept, weights) = weighted(Sampler::new(240, 1000), &offers);
+        assert!(kept.len() <= 2000, "{} kept", kept.len());
+        let weights = weights.unwrap();
+        assert_eq!(weights.iter().sum::<f32>().round(), 3000.0);
+        assert!(kept.windows(2).all(|w| w[0] < w[1]));
     }
 
     #[test]
