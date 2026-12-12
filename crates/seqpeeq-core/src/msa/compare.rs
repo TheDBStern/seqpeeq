@@ -5,7 +5,11 @@
 //! sides of it is kept apart from the rest, as it may be a deletion; gaps
 //! at the ends of a sequence say only that it is incomplete.
 
+mod sites;
+
 use std::ops::Range;
+
+pub use sites::{Site, SiteFacts, SiteKind};
 
 use super::shift::is_gap;
 use super::{Alignment, Alphabet, View, summary_block};
@@ -233,6 +237,24 @@ struct ColCount {
     gaps: u32,
 }
 
+impl ColCount {
+    /// Count one row's `state`, the target's being `own`.
+    fn add(&mut self, state: u8, own: u8) {
+        self.same += u32::from(is_base(state) && state == own);
+        self.present += u32::from(is_base(state));
+        self.gaps += u32::from(state == GAP);
+    }
+
+    /// The rows counted here and not in `some`, which are among them.
+    fn without(self, some: ColCount) -> ColCount {
+        ColCount {
+            same: self.same - some.same,
+            present: self.present - some.present,
+            gaps: self.gaps - some.gaps,
+        }
+    }
+}
+
 /// The residues and the [packed](Differs::pack) differences of one block of
 /// columns of one row.
 #[derive(Debug, Clone, Copy)]
@@ -362,9 +384,7 @@ impl View {
             counts.push(count);
             if row != target.row {
                 for ((col, &state), &own) in cols.iter_mut().zip(&residues).zip(&target.states) {
-                    col.same += u32::from(is_base(state) && state == own);
-                    col.present += u32::from(is_base(state));
-                    col.gaps += u32::from(state == GAP);
+                    col.add(state, own);
                 }
             }
             if let Some(marks) = &mut marks {
