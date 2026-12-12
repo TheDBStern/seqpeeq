@@ -16,13 +16,21 @@ pub struct Window {
     /// Mean depth of counted reads' aligned bases in each bin.
     pub depth: Vec<f32>,
     /// The mapped reads overlapping, in file order: every one, or with
-    /// `sampled`, an even sample of about the limit. `None` when not asked
+    /// `weights`, an even sample of about the limit. `None` when not asked
     /// for.
     pub reads: Option<Vec<Read>>,
     /// The mapped reads overlapping the region.
     pub count: usize,
-    /// Whether `reads` leaves some of them out.
-    pub sampled: bool,
+    /// When `reads` leaves some out, how many reads each one stands for,
+    /// read by read.
+    pub weights: Option<Vec<f32>>,
+}
+
+impl Window {
+    /// Whether `reads` leaves some of the reads out.
+    pub fn sampled(&self) -> bool {
+        self.weights.is_some()
+    }
 }
 
 impl BamSource {
@@ -90,9 +98,9 @@ impl BamSource {
                 s as f32 / (b - a + 1) as f32
             })
             .collect();
-        let (reads, sampled) = match sampler.map(Sampler::finish) {
-            Some((reads, sampled)) => (Some(reads), sampled),
-            None => (None, false),
+        let (reads, weights) = match sampler.map(Sampler::finish) {
+            Some((reads, weights)) => (Some(reads), weights),
+            None => (None, None),
         };
         Ok(Window {
             region: *region,
@@ -100,7 +108,7 @@ impl BamSource {
             depth,
             reads,
             count,
-            sampled,
+            weights,
         })
     }
 }

@@ -71,6 +71,8 @@ pub(crate) struct Sampler<T> {
     all: Option<Vec<(u64, Kept<T>)>>,
     /// Past `limit`: each bin's kept items, the largest on top.
     bins: BTreeMap<u64, BinaryHeap<Kept<T>>>,
+    /// Past `limit`: how many items each bin was offered.
+    offered_in: BTreeMap<u64, u64>,
     /// Whether an item was left out.
     dropped: bool,
 }
@@ -87,6 +89,7 @@ impl<T> Sampler<T> {
             offered: 0,
             all: Some(Vec::new()),
             bins: BTreeMap::new(),
+            offered_in: BTreeMap::new(),
             dropped: false,
         }
     }
@@ -118,6 +121,7 @@ impl<T> Sampler<T> {
             }
         }
         let per_bin = self.per_bin;
+        *self.offered_in.entry(start / SAMPLE_BIN).or_default() += 1;
         let heap = self.bins.entry(start / SAMPLE_BIN).or_default();
         let wanted =
             heap.len() < per_bin || heap.peek().is_some_and(|top| (hash, seq) < top.rank());
@@ -140,6 +144,7 @@ impl<T> Sampler<T> {
     /// Put an item already built in its bin, dropping the bin's largest
     /// when it is full.
     fn place(&mut self, start: u64, kept: Kept<T>) {
+        *self.offered_in.entry(start / SAMPLE_BIN).or_default() += 1;
         let heap = self.bins.entry(start / SAMPLE_BIN).or_default();
         heap.push(kept);
         if heap.len() > self.per_bin {
@@ -148,17 +153,23 @@ impl<T> Sampler<T> {
         }
     }
 
-    /// The kept items in the order they were offered, and whether any were
-    /// left out.
-    pub(crate) fn finish(self) -> (Vec<T>, bool) {
-        match self.all {
-            Some(all) => (all.into_iter().map(|(_, k)| k.item).collect(), false),
-            None => {
-                let mut kept: Vec<Kept<T>> = self.bins.into_values().flatten().collect();
-                kept.sort_by_key(|k| k.seq);
-                (kept.into_iter().map(|k| k.item).collect(), self.dropped)
-            }
+    /// The kept items in the order they were offered and, when any were
+    /// left out, how many items each kept one stands for: those offered in
+    /// its bin over those kept there.
+    pub(crate) fn finish(self) -> (Vec<T>, Option<Vec<f32>>) {
+        let Some(bins) = self.all.is_none().then_some(self.bins) else {
+            let all = self.all.unwrap_or_default();
+            return (all.into_iter().map(|(_, k)| k.item).collect(), None);
+        };
+        let mut kept: Vec<(Kept<T>, f32)> = Vec::new();
+        for (bin, heap) in bins {
+            let offered = self.offered_in.get(&bin).copied().unwrap_or(0);
+            let weight = offered as f32 / heap.len().max(1) as f32;
+            kept.extend(heap.into_iter().map(|k| (k, weight)));
         }
+        kept.sort_by_key(|(k, _)| k.seq);
+        let (items, weights) = kept.into_iter().map(|(k, w)| (k.item, w)).unzip();
+        (items, self.dropped.then_some(weights))
     }
 }
 
@@ -179,8 +190,37 @@ mod tests {
                 })
                 .unwrap();
         }
-        let (kept, sampled) = sampler.finish();
-        (kept, sampled, made)
+        let (kept, weights) = sampler.finish();
+        (kept, weights.is_some(), made)
+    }
+
+    /// The kept indices and their weights, as [`run`] offers them.
+    fn weighted(
+        mut sampler: Sampler<usize>,
+        offers: &[(u64, u64)],
+    ) -> (Vec<usize>, Option<Vec<f32>>) {
+        for (i, &(start, hash)) in offers.iter().enumerate() {
+            sampler.offer(start, hash, || Ok::<_, ()>(i)).unwrap();
+        }
+        sampler.finish()
+    }
+
+    #[test]
+    fn each_kept_item_stands_for_the_items_offered_in_its_bin() {
+        // Thirty in bin 0, of which two are kept; one alone in bin 5.
+        let mut offers: Vec<(u64, u64)> = (0..30).map(|i| (1 + i, i)).collect();
+        offers.push((260, 1_000));
+        let (kept, weights) = weighted(Sampler::new(500, 20), &offers);
+        assert_eq!(kept, [0, 1, 30]);
+        assert_eq!(weights, Some(vec![15.0, 15.0, 1.0]));
+    }
+
+    #[test]
+    fn nothing_left_out_means_no_weights() {
+        let under: Vec<(u64, u64)> = (0..10).map(|i| (1 + i * 50, i)).collect();
+        assert_eq!(weighted(Sampler::new(500, 10), &under).1, None);
+        let fits = [(10, 1), (60, 2), (110, 3), (160, 4), (210, 5)];
+        assert_eq!(weighted(Sampler::new(100, 4), &fits).1, None);
     }
 
     #[test]
@@ -284,8 +324,8 @@ mod tests {
                     sampler.offer(start, hash, || Ok::<_, ()>(start)).unwrap();
                 }
             }
-            let (kept, sampled) = sampler.finish();
-            assert!(sampled);
+            let (kept, weights) = sampler.finish();
+            assert!(weights.is_some());
             // Bins 11 to 19 are whole in both stretches.
             kept.into_iter()
                 .filter(|s| (550..=999).contains(s))

@@ -681,7 +681,7 @@ fn tally_of(view: &BamView, length: u64) -> Option<&Tally> {
 /// depth bin holding `pos`, or over the whole window where the sample has
 /// no aligned base in that bin.
 fn sample_scale(window: &Window, tally: &Tally, pos: u64) -> Option<f64> {
-    if !window.sampled {
+    if !window.sampled() {
         return None;
     }
     let overall = window.count as f64 / window.reads.as_ref()?.len().max(1) as f64;
@@ -936,7 +936,7 @@ pub fn depth_text(view: &BamView, length: u64) -> Option<String> {
 /// status line: `sampled 3.4% of reads`.
 pub fn sampled_text(view: &BamView, length: u64) -> Option<String> {
     let window = &reads_loaded(view, length)?.window;
-    if !window.sampled || window.count == 0 {
+    if !window.sampled() || window.count == 0 {
         return None;
     }
     let kept = window.reads.as_ref()?.len();
@@ -1499,8 +1499,9 @@ mod tests {
             .as_mut()
             .unwrap()
             .window;
-        window.sampled = true;
-        window.count = window.reads.as_ref().unwrap().len() * times as usize;
+        let kept = window.reads.as_ref().unwrap().len();
+        window.weights = Some(vec![times; kept]);
+        window.count = kept * times as usize;
         window.depth.iter_mut().for_each(|d| *d *= times);
     }
 
@@ -1970,7 +1971,7 @@ mod tests {
         let id = id(&app);
         let loaded = app.bams.get_mut(&id).unwrap().loaded.as_mut().unwrap();
         let kept = loaded.window.reads.as_ref().unwrap().len();
-        loaded.window.sampled = true;
+        loaded.window.weights = Some(vec![4.0; kept]);
         loaded.window.count = 4 * kept;
         let screen = rows(&render(&app, 80, 14));
         assert!(
