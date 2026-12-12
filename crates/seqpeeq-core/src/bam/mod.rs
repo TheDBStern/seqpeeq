@@ -42,7 +42,7 @@ pub use tally::{
     Counts, Edit, Estimate, MIN_FRACTION, MIN_READS, ReadEdits, RefSlice, Signal, Summary, Tally,
     edits,
 };
-pub use window::Window;
+pub use window::{Sample, Window};
 
 /// A reference sequence named in a BAM's header, with the read counts its
 /// index holds (`None` when the index keeps no counts).

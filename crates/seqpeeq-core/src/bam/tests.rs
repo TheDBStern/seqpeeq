@@ -1960,6 +1960,38 @@ fn overlapping_deep_windows_keep_the_same_reads() {
 }
 
 #[test]
+fn a_stretch_cut_at_the_contig_start_samples_as_a_whole_one_does() {
+    // Both stretches stand for 1,500 bp; the first is cut to 1,000 at the
+    // contig's start. The bins whole in both keep the same reads.
+    let (data, cache) = dirs();
+    let source = deep_source(data.path(), cache.path());
+    let kept = |text: &str| -> Vec<String> {
+        let sample = crate::bam::Sample {
+            limit: 200,
+            span: 1_500,
+        };
+        let w = source
+            .window_with(
+                &region(&source, text),
+                1,
+                Some(sample),
+                &crate::Progress::new(),
+            )
+            .unwrap();
+        assert!(w.sampled(), "{text}");
+        w.reads
+            .unwrap()
+            .into_iter()
+            .filter(|r| (300..=999).contains(&r.start))
+            .map(|r| r.name)
+            .collect()
+    };
+    let cut = kept("d:1-1000");
+    assert_eq!(cut.len(), 14 * 6, "six in each of bins 6 to 19");
+    assert_eq!(cut, kept("d:251-1750"));
+}
+
+#[test]
 #[ignore = "timing; run with --release"]
 fn a_sampled_deep_window_is_about_as_quick_as_depth_alone() {
     let (data, cache) = dirs();

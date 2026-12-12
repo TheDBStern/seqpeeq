@@ -802,6 +802,12 @@ impl BamView {
         Some((region, self.per_col, reads))
     }
 
+    /// The bases read for a view: what it shows and as much again on each
+    /// side, before any cut at the contig's ends.
+    pub fn stretch_width(&self) -> u64 {
+        3 * self.cols() * self.per_col
+    }
+
     /// The stretch `read` takes on screen: with its clipped ends unless
     /// they are hidden.
     pub fn span(&self, read: &Read) -> (u64, u64) {

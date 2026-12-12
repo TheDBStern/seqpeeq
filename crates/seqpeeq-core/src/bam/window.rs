@@ -33,6 +33,16 @@ impl Window {
     }
 }
 
+/// How to sample a window's reads: keep every one while there are no
+/// more than `limit`, else an even sample spread as for a stretch `span`
+/// bases wide. A stretch cut short at a contig's end samples as the whole
+/// one it stands for when `span` is that one's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sample {
+    pub limit: usize,
+    pub span: u64,
+}
+
 impl BamSource {
     /// Read `region` once: depth in bins of `bin` bases, and when `limit`
     /// is given its reads: all of them when there are no more than that,
@@ -44,11 +54,24 @@ impl BamSource {
         limit: Option<usize>,
         progress: &Progress,
     ) -> Result<Window> {
+        let span = region.end.saturating_sub(region.start) + 1;
+        let sample = limit.map(|limit| Sample { limit, span });
+        self.window_with(region, bin, sample, progress)
+    }
+
+    /// [`BamSource::window`], its reads sampled as `sample` says.
+    pub fn window_with(
+        &self,
+        region: &Region,
+        bin: u64,
+        sample: Option<Sample>,
+        progress: &Progress,
+    ) -> Result<Window> {
         let bin = bin.max(1);
         let width = region.end.saturating_sub(region.start) + 1;
         let bins = width.div_ceil(bin) as usize;
         let mut sums = vec![0u64; bins];
-        let mut sampler = limit.map(|limit| Sampler::new(width, limit));
+        let mut sampler = sample.map(|s| Sampler::new(s.span, s.limit));
         let mut count = 0;
         let mut reached = region.start;
         progress.set_total(width);

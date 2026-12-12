@@ -498,6 +498,7 @@ impl App {
             generation: view.generation,
             source,
             want,
+            span: view.stretch_width(),
             progress: progress.clone(),
         });
         self.reading = Some(Reading {
@@ -1469,6 +1470,29 @@ pub(crate) mod tests {
             perform(request, &mut |done| app.handle_done(done));
         }
         windows
+    }
+
+    #[test]
+    fn a_stretch_cut_at_the_contig_start_is_sampled_as_a_whole_one() {
+        let (mut app, _dir) = with_bam();
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        (view.per_col, view.left, view.cursor) = (1, 1, 1);
+        let shown = view.cols();
+        let mut asked = Vec::new();
+        loop {
+            app.pump();
+            let Some(request) = app.outbox.pop() else {
+                break;
+            };
+            if let Request::Window { want, span, .. } = &request {
+                asked.push((want.0, *span));
+            }
+            perform(request, &mut |done| app.handle_done(done));
+        }
+        let (region, span) = *asked.last().expect("a window was asked for");
+        assert_eq!((region.start, region.end), (1, 2 * shown));
+        assert_eq!(span, 3 * shown, "as if not cut at 1");
     }
 
     #[test]

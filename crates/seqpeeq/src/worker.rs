@@ -6,7 +6,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use seqpeeq_core::Progress;
-use seqpeeq_core::bam::{RefSlice, Tally};
+use seqpeeq_core::bam::{RefSlice, Sample, Tally};
 
 use crate::app::{Done, Request};
 use crate::bam_view::{Loaded, PASS_BINS, READS_LIMIT};
@@ -102,39 +102,45 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
             generation,
             source,
             want,
+            span,
             progress,
         } => {
             let (region, bin, reads) = want;
-            let limit = reads.then_some(READS_LIMIT);
-            let result = source.window(&region, bin, limit, &progress).map(|window| {
-                let name = &source.contigs()[region.contig].name;
-                let reference = source
-                    .reference()
-                    .filter(|_| reads)
-                    .and_then(|r| r.fetch(name, region.start, region.end).ok());
-                let slice = reference.as_deref().map(|bases| RefSlice {
-                    start: region.start,
-                    bases,
-                });
-                let (tally, edits) = match &window.reads {
-                    Some(found) => Tally::with_edits(
-                        found,
-                        window.weights.as_deref(),
-                        slice,
-                        region.start,
-                        region.end,
-                    ),
-                    None => (None, Vec::new()),
-                };
-                Loaded {
-                    window,
-                    asked_reads: reads,
-                    reference,
-                    with_reference: source.reference().is_some(),
-                    tally,
-                    edits,
-                }
+            let sample = reads.then_some(Sample {
+                limit: READS_LIMIT,
+                span,
             });
+            let result = source
+                .window_with(&region, bin, sample, &progress)
+                .map(|window| {
+                    let name = &source.contigs()[region.contig].name;
+                    let reference = source
+                        .reference()
+                        .filter(|_| reads)
+                        .and_then(|r| r.fetch(name, region.start, region.end).ok());
+                    let slice = reference.as_deref().map(|bases| RefSlice {
+                        start: region.start,
+                        bases,
+                    });
+                    let (tally, edits) = match &window.reads {
+                        Some(found) => Tally::with_edits(
+                            found,
+                            window.weights.as_deref(),
+                            slice,
+                            region.start,
+                            region.end,
+                        ),
+                        None => (None, Vec::new()),
+                    };
+                    Loaded {
+                        window,
+                        asked_reads: reads,
+                        reference,
+                        with_reference: source.reference().is_some(),
+                        tally,
+                        edits,
+                    }
+                });
             send(Done::Window {
                 dataset,
                 generation,
