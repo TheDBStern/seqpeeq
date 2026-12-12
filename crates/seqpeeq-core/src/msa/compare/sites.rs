@@ -97,7 +97,7 @@ impl Comparison {
             }
             states.clear();
             view.residues(row, 0..self.cols.len(), &mut states);
-            to_states(&target.bases, &mut states);
+            to_states(target.bases, &mut states);
             for ((count, &state), &own) in counts.iter_mut().zip(&states).zip(&target.states) {
                 count.add(state, own);
             }

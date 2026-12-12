@@ -330,8 +330,10 @@ impl Alignment {
             } => self
                 .plan_extract(rows, cols.as_ref(), *wrap, out)?
                 .run(&Progress::new()),
-            MsaCmd::Sort { by } => {
-                let sorted = self.plan_sort(*by)?.run(&Progress::new())?;
+            MsaCmd::Sort { by, to, to_row } => {
+                let sorted = self
+                    .plan_sort(*by, to.as_deref(), *to_row)?
+                    .run(&Progress::new())?;
                 Ok(self.commit_sort(&sorted))
             }
         }

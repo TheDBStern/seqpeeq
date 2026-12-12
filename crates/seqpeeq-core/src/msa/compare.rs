@@ -21,20 +21,30 @@ const GAP: u8 = b'-';
 /// in upper case.
 const UNKNOWN: u8 = 0;
 
-/// The state of every byte but a gap: its base, or [`UNKNOWN`].
-fn bases(alphabet: Alphabet) -> [u8; 256] {
+/// The state of every byte but a gap, by alphabet: its base, or
+/// [`UNKNOWN`].
+/// RNA and DNA are compared as one, so a nucleotide U is a T.
+static NUCLEOTIDES: [u8; 256] = known(b"ACGTU", b"ACGTT");
+static RESIDUES: [u8; 256] = known(b"ACDEFGHIKLMNOPQRSTUVWY", b"ACDEFGHIKLMNOPQRSTUVWY");
+
+/// A table giving each of `letters`, in either case, the state beside it
+/// in `states`.
+const fn known<const N: usize>(letters: &[u8; N], states: &[u8; N]) -> [u8; 256] {
     let mut table = [UNKNOWN; 256];
-    for letter in b'A'..=b'Z' {
-        let state = match (alphabet, letter) {
-            (Alphabet::Nucleotide, b'A' | b'C' | b'G' | b'T') => letter,
-            (Alphabet::Nucleotide, b'U') => b'T',
-            (Alphabet::Nucleotide, _) | (Alphabet::Protein, b'B' | b'J' | b'X' | b'Z') => UNKNOWN,
-            (Alphabet::Protein, _) => letter,
-        };
-        table[letter as usize] = state;
-        table[letter.to_ascii_lowercase() as usize] = state;
+    let mut i = 0;
+    while i < N {
+        table[letters[i] as usize] = states[i];
+        table[letters[i].to_ascii_lowercase() as usize] = states[i];
+        i += 1;
     }
     table
+}
+
+fn bases(alphabet: Alphabet) -> &'static [u8; 256] {
+    match alphabet {
+        Alphabet::Nucleotide => &NUCLEOTIDES,
+        Alphabet::Protein => &RESIDUES,
+    }
 }
 
 /// Where a row's residues begin and end; empty for a row of gaps.
@@ -86,7 +96,7 @@ pub struct Target {
     id: u32,
     row: usize,
     revision: u64,
-    bases: [u8; 256],
+    bases: &'static [u8; 256],
     states: Vec<u8>,
     known: usize,
 }
@@ -102,7 +112,7 @@ impl Target {
         let bases = bases(alignment.alphabet());
         let mut states = Vec::with_capacity(alignment.cols());
         alignment.residues(row, 0..alignment.cols(), &mut states);
-        to_states(&bases, &mut states);
+        to_states(bases, &mut states);
         Some(Target {
             id,
             row,
@@ -370,7 +380,7 @@ impl View {
                     u16::try_from(found).unwrap_or(u16::MAX)
                 }));
             }
-            let extent = to_states(&target.bases, &mut residues);
+            let extent = to_states(target.bases, &mut residues);
             let mut count = RowCount {
                 first: extent.start as u32,
                 end: extent.end as u32,

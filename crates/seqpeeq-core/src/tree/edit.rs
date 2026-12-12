@@ -204,10 +204,21 @@ impl Tree {
 
     /// Order every node's children by the mean score of the tips below
     /// them, highest first; children with no scored tip go last. Ties keep
-    /// their order. `tip_scores` is indexed by node number. Returns whether
-    /// any children moved.
-    pub(crate) fn sort_clades(&mut self, tip_scores: &[Option<f64>]) -> bool {
+    /// their order. `tip_scores` is indexed by node number. A child that is
+    /// or holds the tip `first` goes before all the others, whatever it
+    /// scores. Returns whether any children moved.
+    pub(crate) fn sort_clades(
+        &mut self,
+        tip_scores: &[Option<f64>],
+        first: Option<NodeId>,
+    ) -> bool {
         let order = self.preorder();
+        let mut leads = vec![false; self.node_slots()];
+        let mut at = first;
+        while let Some(n) = at {
+            leads[n as usize] = true;
+            at = self.parent(n);
+        }
         // The sum and count of the scores below each node, leaves first.
         let mut below = vec![(0.0, 0u32); self.node_slots()];
         for &n in order.iter().rev() {
@@ -227,11 +238,14 @@ impl Tree {
             (count > 0).then(|| sum / count as f64)
         };
         // Higher means first, then children with no scored tip.
-        let before = |a: NodeId, b: NodeId| match (mean(a), mean(b)) {
-            (Some(a), Some(b)) => b.total_cmp(&a),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
+        let before = |a: NodeId, b: NodeId| {
+            let by_mean = match (mean(a), mean(b)) {
+                (Some(a), Some(b)) => b.total_cmp(&a),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            };
+            leads[b as usize].cmp(&leads[a as usize]).then(by_mean)
         };
         let mut children = Vec::new();
         let mut moved = false;
@@ -492,7 +506,7 @@ pub(crate) mod tests {
         for &(name, score) in scores {
             by_node[tip(&t, name) as usize] = Some(score);
         }
-        let moved = t.sort_clades(&by_node);
+        let moved = t.sort_clades(&by_node, None);
         let tips: Vec<String> = names(&t).into_iter().map(String::from).collect();
         assert_eq!(
             moved,
@@ -518,6 +532,20 @@ pub(crate) mod tests {
     fn unscored_clades_go_last() {
         let scores = [("a", 0.1), ("b", 0.1)];
         assert_eq!(sorted_tips("(x,(a,b));", &scores), ["a", "b", "x"]);
+    }
+
+    #[test]
+    fn the_clade_holding_the_first_tip_leads_at_every_branch() {
+        // c's own clade and the one above it both score lowest.
+        let mut t = tree("((d,e),(a,(b,c)));");
+        let mut by_node = vec![None; t.node_slots()];
+        for (name, score) in [("a", 0.8), ("b", 0.2), ("c", 0.1), ("d", 0.9), ("e", 0.95)] {
+            by_node[tip(&t, name) as usize] = Some(score);
+        }
+        let first = Some(tip(&t, "c"));
+        assert!(t.sort_clades(&by_node, first));
+        assert_eq!(names(&t), ["c", "b", "a", "e", "d"]);
+        assert!(!t.sort_clades(&by_node, first), "already in order");
     }
 
     #[test]

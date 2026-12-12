@@ -1845,6 +1845,8 @@ impl App {
             KeyCode::Char('s') => {
                 return self.act(Command::Msa(MsaCmd::Sort {
                     by: SortKey::Identity,
+                    to: None,
+                    to_row: None,
                 }));
             }
             KeyCode::Char('r') => {
