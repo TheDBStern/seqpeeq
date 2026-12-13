@@ -6,6 +6,8 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
 ### Added
 
 - `bam export-reads` takes `--out2` to write read pairs to two FASTA or FASTQ files in the same order, R1 to `--out` and
@@ -234,7 +236,8 @@ logged and replayable, and input files never modified.
 - Builds with `cargo install` into a conda environment or anywhere with Rust.
 - Prebuilt programs on each GitHub release: a static Linux x86_64 program and an Apple-silicon macOS program.
 
-[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.4.0...v0.5.0
