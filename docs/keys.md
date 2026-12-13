@@ -60,14 +60,19 @@ sequence when rows move.
   and the others lack. `▼` marks these sites above the columns, and the status line says who has what.
 - **See every difference:** with no rows selected, `}` and `{` go to each column where any sequence differs from the
   target.
-- **Zoomed out,** a cell with any difference is colored by its base, or ![purple](screens/swatches/several.svg) purple
-  for several different bases. The number beside each name is how many bases differ.
+- **Zoomed out,** a cell with one kind of difference is colored by its base. A cell with several kinds is purple, and
+  lighter where more of it differs:
+  ![purple](screens/swatches/share-1.svg) ![purple](screens/swatches/share-2.svg)
+  ![purple](screens/swatches/share-3.svg) ![purple](screens/swatches/share-4.svg). The steps between these are fitted to the
+  alignment and the zoom level, and shown on the line above the status: `■12■31■55%■` means under 12%, 12–31%, 31–55%,
+  and 55% or more. When the sequences are too alike to grade, all such cells are
+  ![purple](screens/swatches/share-2.svg) purple. The number beside each name is how many bases differ.
 
 A column still counts as a grouping site when a few other sequences share the base: up to 1 in 10 of them, and always
 one. The status line names them. `N`s, ambiguity codes and gaps at the ends of a sequence say nothing either way. Gaps
 inside a sequence count only towards shared deletions and insertions, not as differences. When sorting, sequences that
 cover less than half of the target go last. Proteins work the same way, by residue: `X` says nothing, and a stop (`*`)
-counts like any other residue.
+counts like any other residue, colored ![red](screens/swatches/stop.svg) red where the target has none.
 
 ## Tree
 
