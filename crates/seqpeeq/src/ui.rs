@@ -577,21 +577,23 @@ pub fn job_text(label: &str, fraction: Option<f64>) -> String {
 }
 
 /// What the shades of zoomed-out cells stand for: a square of each, with
-/// the percentages between them.
+/// the percentages between them. Where two steps are the same, no cell has
+/// the shade between them, and it is left out.
 fn shade_key(shades: seqpeeq_core::Shades) -> Vec<Span<'static>> {
-    let [first, second, third] = shades.steps();
-    let ends = [
-        first.to_string(),
-        second.to_string(),
-        format!("{third}%"),
-        " · ".to_string(),
-    ];
+    let steps = shades.steps();
+    let [least, rest @ ..] = crate::palette::SHADES;
     let square = |shade| Span::styled("■", Style::new().fg(Color::Indexed(shade)));
-    crate::palette::SHADES
-        .into_iter()
-        .zip(ends)
-        .flat_map(|(shade, end)| [square(shade), Span::styled(end, dim())])
-        .collect()
+    let mut spans = vec![square(least)];
+    for (i, shade) in rest.into_iter().enumerate() {
+        match steps.get(i + 1) {
+            Some(next) if *next == steps[i] => continue,
+            Some(_) => spans.push(Span::styled(steps[i].to_string(), dim())),
+            None => spans.push(Span::styled(format!("{}%", steps[i]), dim())),
+        }
+        spans.push(square(shade));
+    }
+    spans.push(Span::styled(" · ", dim()));
+    spans
 }
 
 fn draw_info(frame: &mut Frame, app: &App, area: Rect) {
@@ -2247,6 +2249,17 @@ pub(crate) mod tests {
         keys(&mut app, "t");
         settle(&mut app);
         assert_eq!(info_row(&app, 80).1, []);
+    }
+
+    #[test]
+    fn the_key_leaves_out_a_shade_that_is_never_drawn() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tz+");
+        settle(&mut app);
+        assert_eq!(app.shades().unwrap().steps(), [50, 50, 100]);
+        let (row, squares) = info_row(&app, 80);
+        assert!(row.contains(" ■50■100%■ · target t"), "{row}");
+        assert_eq!(squares, [FOUR[0], FOUR[2], FOUR[3]]);
     }
 
     #[test]
