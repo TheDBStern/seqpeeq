@@ -407,11 +407,17 @@ impl App {
             _ => format!("columns {}-{}", site.cols.start + 1, site.cols.end),
         };
         let own = target.base(site.cols.start).map_or('-', char::from);
-        let bases: Vec<String> = facts
-            .bases
+        // A column of a protein can hold twenty residues.
+        const NAMED: usize = 3;
+        let (named, rest) = facts.bases.split_at(facts.bases.len().min(NAMED));
+        let mut bases: Vec<String> = named
             .iter()
             .map(|&(base, n)| format!("{} in {n}", char::from(base)))
             .collect();
+        if !rest.is_empty() {
+            let rows: usize = rest.iter().map(|&(_, n)| n).sum();
+            bases.push(format!("+{} more in {rows}", rest.len()));
+        }
         let bases = bases.join(", ");
         if site.kind == SiteKind::Difference {
             return Some(format!(
@@ -441,7 +447,6 @@ impl App {
         };
         let mut text = format!("grouping site {number} · {place}: {what}");
         if !facts.sharers.is_empty() {
-            const NAMED: usize = 3;
             let named = facts.sharers.iter().take(NAMED);
             let names: Vec<&str> = named.map(|&row| short_name(alignment.name(row))).collect();
             text.push_str(&format!(" · also {also}: {}", names.join(", ")));
@@ -725,6 +730,27 @@ mod tests {
             app.status,
             "grouping site 1 of 1 · column 2: C in target + 1 selected, T in 43, A in 2 others · \
              also C: n0, n1, n2 +2 more"
+        );
+    }
+
+    #[test]
+    fn many_residues_in_a_column_are_cut_short() {
+        // 14 others: 5 have D, 3 E, 2 F and one each of K, L, M and S.
+        let mut text = ">t\nMWY\n>r\nMWY\n".to_string();
+        for (i, residue) in "DDDDDEEEFFKLMS".chars().enumerate() {
+            text.push_str(&format!(">n{i}\nM{residue}Y\n"));
+        }
+        let (mut app, _dir) = with_text(&text);
+        press_keys(&mut app, "t}");
+        assert_eq!(
+            app.status,
+            "difference 1 of 1 · column 2: target W, D in 5, E in 3, F in 2, +4 more in 4"
+        );
+        press_keys(&mut app, "j }");
+        assert_eq!(
+            app.status,
+            "grouping site 1 of 1 · column 2: W in target + 1 selected, D in 5, E in 3, F in 2, \
+             +4 more in 4 others"
         );
     }
 

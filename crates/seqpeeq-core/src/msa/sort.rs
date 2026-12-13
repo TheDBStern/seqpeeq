@@ -3,7 +3,9 @@
 use std::cmp::Reverse;
 
 use super::conservation::BLOCK;
-use super::{Alignment, Applied, NameMatch, RowCount, Target, View, count, invalid, short_name};
+use super::{
+    Alignment, Alphabet, Applied, NameMatch, RowCount, Target, View, count, invalid, short_name,
+};
 use crate::bam::grouped;
 use crate::command::msa::SortKey;
 use crate::progress::Progress;
@@ -12,6 +14,7 @@ use crate::{Error, Result};
 /// A checked `msa sort`, ready to run on any thread.
 pub(crate) struct Sorting {
     view: View,
+    alphabet: Alphabet,
     /// What to compare with; the consensus if nothing is named.
     target: Option<Target>,
 }
@@ -65,8 +68,9 @@ impl Alignment {
                 let target = Target::of(self, self.row_id(row)).expect("a row of an alignment");
                 if target.known() == 0 {
                     return invalid(format!(
-                        "{} has no bases to compare, so there is nothing to sort by",
-                        short_name(self.name(row))
+                        "{} has no {} to compare, so there is nothing to sort by",
+                        short_name(self.name(row)),
+                        self.alphabet.plural()
                     ));
                 }
                 Some(target)
@@ -75,6 +79,7 @@ impl Alignment {
         };
         Ok(Sorting {
             view: self.view.clone(),
+            alphabet: self.alphabet,
             target,
         })
     }
@@ -163,9 +168,10 @@ impl Sorting {
                     n => format!("{} differences", grouped(n.into())),
                 };
                 format!(
-                    "; closest: {}{tied}, {differences} in {} bases",
+                    "; closest: {}{tied}, {differences} in {} {}",
                     name(closest),
-                    grouped(of.compared.into())
+                    grouped(of.compared.into()),
+                    self.alphabet.plural()
                 )
             }
             None => "; no other sequence covers half of it".to_string(),
@@ -462,6 +468,21 @@ mod tests {
         assert_eq!(
             error(run(&mut ragged, "sort --by identity --to a")),
             "sorting needs every sequence to be the same length"
+        );
+    }
+
+    #[test]
+    fn a_protein_is_compared_by_residues() {
+        let mut a = Alignment::from_text(">t\nMKLWEF\n>a\nMRLWEF\n>x\nXXXXXX\n");
+        assert!(
+            run(&mut a, "sort --by identity --to t")
+                .unwrap()
+                .message
+                .ends_with("closest: a, 1 difference in 6 residues")
+        );
+        assert_eq!(
+            error(run(&mut a, "sort --by identity --to x")),
+            "x has no residues to compare, so there is nothing to sort by"
         );
     }
 

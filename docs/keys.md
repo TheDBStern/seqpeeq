@@ -66,7 +66,8 @@ sequence when rows move.
 A column still counts as a grouping site when a few other sequences share the base: up to 1 in 10 of them, and always
 one. The status line names them. `N`s, ambiguity codes and gaps at the ends of a sequence say nothing either way. Gaps
 inside a sequence count only towards shared deletions and insertions, not as differences. When sorting, sequences that
-cover less than half of the target go last.
+cover less than half of the target go last. Proteins work the same way, by residue: `X` says nothing, and a stop (`*`)
+counts like any other residue.
 
 ## Tree
 

@@ -38,6 +38,16 @@ pub enum Alphabet {
     Protein,
 }
 
+impl Alphabet {
+    /// What messages call several of them.
+    pub(crate) fn plural(self) -> &'static str {
+        match self {
+            Alphabet::Nucleotide => "bases",
+            Alphabet::Protein => "residues",
+        }
+    }
+}
+
 /// An open alignment: the file as it is on disk, seen through the edits made
 /// so far. Rows and columns are counted from 0 here; commands and messages
 /// count from 1.

@@ -15,16 +15,16 @@ use super::shift::is_gap;
 use super::{Alignment, Alphabet, View, summary_block};
 use crate::progress::Progress;
 
-/// The state of a cell that is a gap with residues on both sides.
-const GAP: u8 = b'-';
-/// The state of a cell that says nothing. Any other state is a known base,
-/// in upper case.
+/// The state of a cell that says nothing.
 const UNKNOWN: u8 = 0;
+/// The state of a cell that is a gap with residues on both sides. Any later
+/// state is a known base, in upper case, or the `*` of a protein's stop.
+const GAP: u8 = 1;
 
 /// The state of every byte, by alphabet: its base, [`GAP`] or [`UNKNOWN`].
 /// RNA and DNA are compared as one, so a nucleotide U is a T.
 static NUCLEOTIDES: [u8; 256] = known(b"ACGTU", b"ACGTT");
-static RESIDUES: [u8; 256] = known(b"ACDEFGHIKLMNOPQRSTUVWY", b"ACDEFGHIKLMNOPQRSTUVWY");
+static RESIDUES: [u8; 256] = known(b"ACDEFGHIKLMNOPQRSTUVWY*", b"ACDEFGHIKLMNOPQRSTUVWY*");
 
 /// A table giving each of `letters`, in either case, the state beside it
 /// in `states`.
@@ -70,7 +70,7 @@ fn to_states(bases: &[u8; 256], row: &mut [u8]) -> Range<usize> {
     extent
 }
 
-/// Whether a state is a known base: letters come after both other states.
+/// Whether a state is a known base: those come after both other states.
 /// One comparison, as it is asked of every residue of an alignment.
 fn is_base(state: u8) -> bool {
     state > GAP
@@ -176,19 +176,22 @@ impl Differs {
         }
     }
 
-    /// As one byte: 0, the base, or `*`.
+    /// [`Differs::Several`] as a byte, which no base is.
+    const SEVERAL: u8 = 1;
+
+    /// As one byte: 0, the base, or [`Differs::SEVERAL`].
     fn pack(self) -> u8 {
         match self {
             Differs::No => 0,
             Differs::One(base) => base,
-            Differs::Several => b'*',
+            Differs::Several => Differs::SEVERAL,
         }
     }
 
     fn unpack(byte: u8) -> Differs {
         match byte {
             0 => Differs::No,
-            b'*' => Differs::Several,
+            Differs::SEVERAL => Differs::Several,
             base => Differs::One(base),
         }
     }
@@ -522,9 +525,31 @@ mod tests {
         assert_eq!(counts(&aln, &compared(&aln, 0))[1], (4, 5));
         // U is a residue of its own in a protein.
         assert_eq!(target(&aln, 0).difference(0, b'U'), Some(b'U'));
-        for unknown in *b"BJXZ*" {
+        for unknown in *b"BJXZ" {
             assert_eq!(target(&aln, 0).difference(0, unknown), None);
         }
+    }
+
+    #[test]
+    fn a_stop_is_a_state_of_its_own_in_a_protein() {
+        let aln = Alignment::from_text(">t\nMKLW*EF\n>a\nMKLWQEF\n>b\nMKL-*EF\n>c\nMRL*QEF\n");
+        assert_eq!(aln.alphabet(), Alphabet::Protein);
+        let t = target(&aln, 0);
+        assert_eq!((t.known(), t.base(4)), (7, Some(b'*')));
+        assert_eq!(t.difference(4, b'Q'), Some(b'Q'));
+        assert_eq!(t.difference(3, b'*'), Some(b'*'));
+        let all = compared(&aln, 0);
+        assert_eq!(counts(&aln, &all), [(7, 7), (6, 7), (6, 6), (4, 7)]);
+        assert_eq!(all.mark(1..2, 0..7).differs, Differs::One(b'Q'));
+        assert_eq!(
+            all.mark(3..4, 3..4).differs,
+            Differs::One(b'*'),
+            "one stop is not several residues"
+        );
+        assert_eq!(all.mark(3..4, 3..5).differs, Differs::Several);
+        let dna = Alignment::from_text(">t\nACGTACGT\n>a\nAC*TACGT\n");
+        assert_eq!(dna.alphabet(), Alphabet::Nucleotide);
+        assert_eq!(counts(&dna, &compared(&dna, 0))[1], (7, 7));
     }
 
     #[test]

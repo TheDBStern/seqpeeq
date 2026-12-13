@@ -281,6 +281,13 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_stop_is_a_site() {
+        let text = ">t\nMKW*EF\n>r\nMKW*EF\n>a\nMKWQEF\n>b\nMKWQEF\n>c\nMKWQEF\n";
+        assert_eq!(sites(text, "2"), sites(&text.replace('*', "R"), "2"));
+        assert_ne!(sites(text, "2"), "");
+    }
+
+    #[test]
     fn a_shared_deletion_is_one_site() {
         let text = ">t\nAC---GT\n>r\nAC---GT\n>1\nACGTAGT\n>2\nACGTAGT\n>3\nACGTAGT\n";
         assert_eq!(sites(text, "2"), "D3-5");
