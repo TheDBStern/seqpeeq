@@ -17,8 +17,8 @@ It's for getting things done, not making figures
 - Extract regions of an MSA
 - Extract or prune clades of a phylogeny
 - Edit and delete bases, rows, columns, and seq names of an MSA
-- Sort MSA rows by identity to the consensus
-- Compare an MSA to one sequence: color the differences, sort by identity to it, and jump to the SNPs and indels it shares with a group
+- Sort MSA rows by identity to the consensus or a target sequence
+- Highlight differences with a target sequence and find shared variants of sequences in an MSA
 - Link a phylogeny to its MSA to jointly edit both and extract sequences associated with selected tips
 - Select and export regions of a BAM file in fasta, fastq, and BAM formats
 - Follow multi-mapped and split reads everywhere they align in a BAM
