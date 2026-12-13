@@ -1,7 +1,9 @@
 //! Steps to shade a zoomed-out comparison by, fitted to the alignment: what
 //! is much of a difference among relatives is little among strangers.
 
-use super::{Comparison, Differs, Target};
+use std::ops::Range;
+
+use super::{Comparison, Differs, Target, is_base};
 use crate::msa::View;
 
 /// The most cells looked at to choose the steps.
@@ -45,6 +47,20 @@ fn sample(total: usize) -> impl Iterator<Item = usize> {
     })
 }
 
+impl Comparison {
+    /// Where the rows of `rows` but the target's begin and end, together.
+    fn extent_without(&self, rows: Range<usize>, target: usize) -> Range<usize> {
+        let extents = rows
+            .filter(|&row| row != target)
+            .map(|row| self.row(row))
+            .filter(|count| count.first < count.end);
+        let (first, end) = extents.fold((u32::MAX, 0), |(first, end), count| {
+            (first.min(count.first), end.max(count.end))
+        });
+        first as usize..end as usize
+    }
+}
+
 impl View {
     /// The steps to shade cells of `per_line` rows and `per_cell` columns
     /// by: the quartiles of how much differs, over the cells of the whole
@@ -58,18 +74,45 @@ impl View {
         per_cell: usize,
     ) -> Option<Shades> {
         let (per_line, per_cell) = (per_line.max(1), per_cell.max(1));
-        let cells = self.cols().div_ceil(per_cell);
         let block = all.block().filter(|&block| per_cell.is_multiple_of(block));
+        // The columns of cells where the target has a base, and, by the
+        // first row of each line, those of them its other rows reach.
+        // Elsewhere there is nothing to compare, and with most of the
+        // alignment so, a sample of it all would meet too few cells.
+        let covered: Vec<usize> = (0..)
+            .zip(target.states.chunks(per_cell))
+            .filter(|(_, states)| states.iter().any(|&state| is_base(state)))
+            .map(|(cell, _)| cell)
+            .collect();
+        let lines: Vec<(usize, &[usize])> = (0..self.rows())
+            .step_by(per_line)
+            .map(|row| {
+                let rows = row..(row + per_line).min(self.rows());
+                let extent = all.extent_without(rows, target.row);
+                let from = covered.partition_point(|&cell| (cell + 1) * per_cell <= extent.start);
+                let to = covered.partition_point(|&cell| cell * per_cell < extent.end);
+                (row, covered.get(from..to).unwrap_or_default())
+            })
+            .collect();
         let mut marks = Vec::new();
         let mut shares = Vec::new();
         let mut compared = 0;
-        for cell in sample(self.rows().div_ceil(per_line) * cells) {
-            let (row, col) = (cell / cells * per_line, cell % cells * per_cell);
+        // Both ascend, so the line of each cell is at or after the last's.
+        let (mut line, mut before) = (0, 0);
+        for cell in sample(lines.iter().map(|(_, cells)| cells.len()).sum()) {
+            while cell - before >= lines[line].1.len() {
+                before += lines[line].1.len();
+                line += 1;
+            }
+            let (row, cells) = &lines[line];
+            let (row, col) = (*row, cells[cell - before] * per_cell);
             let mark = match block {
                 Some(block) => {
                     let first = col / block;
                     all.mark(row..row + per_line, first..first + per_cell / block)
                 }
+                // Then a line is one row: rows share one only in cells of
+                // whole blocks, and a line is drawn from its first alone.
                 None => {
                     self.row_marks(row, col..col + per_cell, per_cell, target, &mut marks);
                     marks.first().copied().unwrap_or_default()
@@ -166,24 +209,35 @@ mod tests {
             differing.resize(40 + alike, 0);
             shades(&graded(64, &differing), 1, 64)
         };
-        // With the target's, 800 cells: 1 in 20. Then one cell more each.
-        assert!(among(360).is_some());
-        assert_eq!(among(361), None);
+        // 40 in 800 cells: 1 in 20. Then one cell more.
+        assert!(among(760).is_some());
+        assert_eq!(among(761), None);
+    }
+
+    /// `graded(16, ..)` of 40 cells with ever more columns after it, in
+    /// which only the target, or only the other row, has bases.
+    fn padded(columns: usize, pads: [&str; 2]) -> Alignment {
+        let short = graded(16, &[2, 4, 8, 12].repeat(10));
+        let mut text = String::new();
+        for (row, pad) in pads.into_iter().enumerate() {
+            let mut residues = Vec::new();
+            short.residues(row, 0..640, &mut residues);
+            let residues = String::from_utf8(residues).unwrap();
+            text.push_str(&format!(">{row}\n{residues}{}\n", pad.repeat(columns / 4)));
+        }
+        Alignment::from_text(&text)
     }
 
     #[test]
-    fn a_target_that_covers_little_is_graded_where_it_does() {
-        // A gene beside a genome: 800 columns of 32,000.
-        let gene = graded(20, &cycle(40));
-        let mut text = String::new();
-        for (row, rest) in [(0, "----"), (1, "ACGT")] {
-            let mut residues = Vec::new();
-            gene.residues(row, 0..800, &mut residues);
-            let residues = String::from_utf8(residues).unwrap();
-            text.push_str(&format!(">{row}\n{residues}{}\n", rest.repeat(7_800)));
+    fn what_is_compared_is_graded_however_little_it_is() {
+        // At the longest, 40 of 80,000 cells: one sampled in eight.
+        for columns in [0, 32_000, 640_000] {
+            for pads in [["----", "ACGT"], ["ACGT", "----"], ["NNNN", "ACGT"]] {
+                let found = shades(&padded(columns, pads), 1, 16);
+                let steps = found.map(|found| found.steps());
+                assert_eq!(steps, Some([25, 50, 75]), "{columns} {pads:?}");
+            }
         }
-        let found = shades(&Alignment::from_text(&text), 1, 20).unwrap();
-        assert_eq!(found.steps(), [30, 50, 70]);
     }
 
     #[test]
