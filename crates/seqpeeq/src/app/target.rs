@@ -4,11 +4,13 @@
 use std::sync::Arc;
 
 use seqpeeq_core::{
-    Alignment, Comparison, MsaCmd, Progress, Ranges, Site, SiteKind, SortKey, Target, short_name,
+    Alignment, Comparison, MsaCmd, Progress, Ranges, Shades, Site, SiteKind, SortKey, Target,
+    short_name,
 };
 
 use super::{App, Request};
 use crate::msa_view::{Chosen, Colouring, Shape};
+use crate::zoom::Scale;
 
 /// An alignment's target, as it is in the state shown, and what comparing
 /// the other sequences with it found.
@@ -18,6 +20,9 @@ pub struct Compared {
     pub all: Option<Arc<Comparison>>,
     /// The places to step through; `None` until they are found.
     pub sites: Option<Sites>,
+    /// The steps to shade zoomed-out cells by, or that there are none, and
+    /// the zoom level that is so for.
+    shades: Option<(Scale, Option<Shades>)>,
 }
 
 /// The places `}` and `{` go to.
@@ -165,6 +170,7 @@ impl App {
                     target,
                     all: None,
                     sites: None,
+                    shades: None,
                 },
             );
         }
@@ -200,6 +206,46 @@ impl App {
             target,
             progress,
         });
+    }
+
+    /// Make sure there are steps to shade the visible alignment by, if it is
+    /// zoomed out beside a target every row has been compared with.
+    pub(super) fn refresh_shades(&mut self) {
+        if self.colouring() != Colouring::Differences {
+            return;
+        }
+        let Some((alignment, view)) = self.alignment().filter(|(_, view)| view.zoom > 0) else {
+            return;
+        };
+        let Some(Compared {
+            target,
+            all: Some(all),
+            shades,
+            ..
+        }) = self.compared()
+        else {
+            return;
+        };
+        let scale = view.scale;
+        if shades.is_some_and(|(fitted, _)| fitted == scale) {
+            return;
+        }
+        let found = alignment.view().shades(all, target, scale.rows, scale.cols);
+        let id = self.session.datasets()[self.active].id;
+        if let Some(compared) = self.compared.get_mut(&id) {
+            compared.shades = Some((scale, found));
+        }
+    }
+
+    /// The steps the visible alignment's cells are shaded by. `None` too
+    /// while cells are not shaded, or not yet.
+    pub fn shades(&self) -> Option<Shades> {
+        let (_, view) = self.alignment()?;
+        if view.zoom == 0 || self.colouring() != Colouring::Differences {
+            return None;
+        }
+        let (scale, shades) = self.compared()?.shades?;
+        shades.filter(|_| scale == view.scale)
     }
 
     /// Give up comparing the alignment `id`: what it is compared with, or
@@ -253,6 +299,7 @@ impl App {
             target,
             all: Some(all),
             sites,
+            ..
         }) = self.compared()
         else {
             return;
@@ -395,6 +442,7 @@ impl App {
             target,
             all: Some(all),
             sites: Some(sites),
+            ..
         } = self.compared()?
         else {
             return None;

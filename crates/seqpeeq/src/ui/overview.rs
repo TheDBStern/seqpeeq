@@ -222,7 +222,7 @@ pub fn draw_overview(
                     }
                     None => marks.get(offset as usize).copied().unwrap_or_default(),
                 };
-                let style = palette::mark(alignment.alphabet(), mark, touched);
+                let style = palette::mark(alignment.alphabet(), mark, look.shades, touched);
                 buffer[(cells.x + offset, y)].set_char(' ').set_style(style);
                 continue;
             }
@@ -298,6 +298,7 @@ mod tests {
             conserved: Some(&conserved),
             target: None,
             all: None,
+            shades: None,
             sites: &[],
         };
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
