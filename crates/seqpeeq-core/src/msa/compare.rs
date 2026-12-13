@@ -5,10 +5,12 @@
 //! sides of it is kept apart from the rest, as it may be a deletion; gaps
 //! at the ends of a sequence say only that it is incomplete.
 
+mod shades;
 mod sites;
 
 use std::ops::Range;
 
+pub use shades::Shades;
 pub use sites::{Site, SiteFacts, SiteKind};
 
 use super::shift::is_gap;
@@ -204,6 +206,10 @@ pub struct Mark {
     pub cells: u64,
     /// Cells that are not gaps.
     pub residues: u64,
+    /// Cells where both this and the target's base are known.
+    pub compared: u64,
+    /// Those of them where the two are not the same.
+    pub differing: u64,
     pub differs: Differs,
 }
 
@@ -211,12 +217,21 @@ impl Mark {
     pub fn add(&mut self, other: Mark) {
         self.cells += other.cells;
         self.residues += other.residues;
+        self.compared += other.compared;
+        self.differing += other.differing;
         self.differs = self.differs.and(other.differs);
     }
 
     /// More than half the cells are gaps.
     pub fn is_gappy(&self) -> bool {
         self.residues * 2 < self.cells
+    }
+
+    /// The percentage of the compared cells that differ, to the nearest
+    /// whole one; 0 when none is compared.
+    pub fn share(&self) -> u8 {
+        let percent = (200 * self.differing + self.compared).checked_div(2 * self.compared);
+        percent.unwrap_or(0) as u8
     }
 }
 
@@ -267,12 +282,39 @@ impl ColCount {
     }
 }
 
-/// The residues and the [packed](Differs::pack) differences of one block of
-/// columns of one row.
+/// A [`Mark`] of one block of columns of one row, its differences
+/// [packed](Differs::pack). A block is far narrower than a `u16` can count
+/// in any alignment that fits in memory.
 #[derive(Debug, Clone, Copy)]
 struct Packed {
     residues: u16,
+    compared: u16,
+    differing: u16,
     differs: u8,
+}
+
+impl Packed {
+    /// `states` beside the target's in the same columns, `residues` of them
+    /// not gaps.
+    fn of(states: &[u8], target: &[u8], residues: u16) -> Packed {
+        let (mut compared, mut differing) = (0u32, 0u32);
+        for (&state, &own) in states.iter().zip(target) {
+            let both = is_base(state) & is_base(own);
+            compared += u32::from(both);
+            differing += u32::from(both & (state != own));
+        }
+        let narrow = |count: u32| u16::try_from(count).unwrap_or(u16::MAX);
+        Packed {
+            residues,
+            compared: narrow(compared),
+            differing: narrow(differing),
+            // Most stretches hold none, which the count has shown.
+            differs: match differing {
+                0 => Differs::No.pack(),
+                _ => differs(states, target).pack(),
+            },
+        }
+    }
 }
 
 /// The marks of every row, in blocks of columns.
@@ -333,6 +375,8 @@ impl Comparison {
             let at = row * marks.blocks;
             for cell in &marks.cells[at + blocks.start..at + blocks.end] {
                 sum.residues += u64::from(cell.residues);
+                sum.compared += u64::from(cell.compared);
+                sum.differing += u64::from(cell.differing);
                 sum.differs = sum.differs.and(Differs::unpack(cell.differs));
             }
         }
@@ -342,18 +386,9 @@ impl Comparison {
 
 /// The differences among `states`, beside the target's in the same columns.
 fn differs(states: &[u8], target: &[u8]) -> Differs {
-    let differ = |(&state, &own): (&u8, &u8)| state != own && is_base(state) && is_base(own);
-    // Most stretches hold none, which is quicker to see all at once.
-    let any = states
-        .iter()
-        .zip(target)
-        .fold(false, |any, pair| any | differ(pair));
     let mut found = Differs::No;
-    if !any {
-        return found;
-    }
     for (&state, &own) in states.iter().zip(target) {
-        if differ((&state, &own)) {
+        if state != own && is_base(state) && is_base(own) {
             found = found.and(Differs::One(state));
         }
     }
@@ -414,10 +449,7 @@ impl View {
                 marks.cells.extend(
                     chunks
                         .zip(&filled)
-                        .map(|((states, own), &residues)| Packed {
-                            residues,
-                            differs: differs(states, own).pack(),
-                        }),
+                        .map(|((states, own), &residues)| Packed::of(states, own, residues)),
                 );
             }
             progress.add(1);
@@ -450,10 +482,14 @@ impl View {
             let first = cols.start + index * per_cell;
             let mut mark = Mark::default();
             for (offset, &residue) in chunk.iter().enumerate() {
+                let own = target.base(first + offset);
+                let both = own.is_some() && is_base(target.bases[residue as usize]);
                 let base = target.difference(first + offset, residue);
                 mark.add(Mark {
                     cells: 1,
                     residues: u64::from(!is_gap(residue)),
+                    compared: u64::from(both),
+                    differing: u64::from(base.is_some()),
                     differs: base.map_or(Differs::No, Differs::One),
                 });
             }
@@ -579,11 +615,15 @@ mod tests {
                 Mark {
                     cells: 4,
                     residues: 3,
+                    compared: 2,
+                    differing: 0,
                     differs: Differs::No
                 },
                 Mark {
                     cells: 4,
                     residues: 2,
+                    compared: 2,
+                    differing: 0,
                     differs: Differs::No
                 },
             ]
@@ -596,6 +636,25 @@ mod tests {
         assert_eq!(all.mark(0..5, 0..8).differs, Differs::Several);
         assert_eq!(all.mark(2..4, 0..8).differs, Differs::No);
         assert_eq!(all.mark(9..12, 0..8), Mark::default());
+    }
+
+    #[test]
+    fn a_share_is_of_the_positions_where_both_are_known() {
+        // b has an N and gaps where the target has bases.
+        let found = compared(&Alignment::from_text(FIVE), 0);
+        let share = |rows| {
+            let mark = found.mark(rows, 0..8);
+            (mark.compared, mark.differing, mark.share())
+        };
+        assert_eq!(share(1..2), (8, 2, 25));
+        assert_eq!(share(2..3), (4, 0, 0));
+        assert_eq!(share(4..5), (6, 1, 17), "to the nearest percent");
+        assert_eq!(
+            share(1..5),
+            (26, 3, 12),
+            "summed over the line, not averaged"
+        );
+        assert_eq!(Mark::default().share(), 0);
     }
 
     #[test]
