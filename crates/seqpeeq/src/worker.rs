@@ -97,6 +97,27 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
             dataset,
             result: view.summary(&conserved, &progress),
         }),
+        Request::Compare {
+            dataset,
+            view,
+            target,
+            progress,
+        } => send(Done::Comparison {
+            dataset,
+            result: view.compare(&target, &progress),
+        }),
+        Request::Group {
+            dataset,
+            view,
+            target,
+            all,
+            group,
+            progress,
+        } => send(Done::Group {
+            dataset,
+            result: all.grouping_sites(&view, &target, &group, &progress),
+            progress,
+        }),
         Request::Window {
             dataset,
             generation,

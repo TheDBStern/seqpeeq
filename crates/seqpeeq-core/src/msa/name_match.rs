@@ -14,6 +14,14 @@ pub fn sequence_id(name: &str) -> &str {
     name.split(char::is_whitespace).next().unwrap_or(name)
 }
 
+/// A name as messages give it: its ID, unless that is empty.
+pub fn short_name(name: &str) -> &str {
+    match sequence_id(name) {
+        "" => name,
+        id => id,
+    }
+}
+
 /// An alignment's rows by whole name and by ID.
 pub struct NameMatch<'a> {
     alignment: &'a Alignment,

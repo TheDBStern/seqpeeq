@@ -1,16 +1,26 @@
 //! The zoomed-out overview: each cell a block of columns of one or more
 //! sequences, coloured by how many of its residues match their column's
-//! conserved residue, with each line's match score beside its name.
+//! conserved residue, with each line's match score beside its name. Or,
+//! beside a target, by which residues differ from its own, with how many do.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{Alignment, Conservation, Summary, Tally};
+use seqpeeq_core::{Alignment, Mark, Summary, Tally};
 use unicode_width::UnicodeWidthStr;
 
-use super::grid::{GridLayout, SCORE_WIDTH, fit, grid_layout};
-use crate::msa_view::{MsaView, Shape};
+use super::grid::{GridLayout, Look, SCORE_WIDTH, fit, grid_layout};
+use crate::msa_view::{Colouring, MsaView, Shape};
 use crate::palette;
+
+/// How many residues differ, in the width of a score.
+fn count_text(n: u32) -> String {
+    match n {
+        0..10_000 => format!("{n:>4} "),
+        10_000..1_000_000 => format!("{:>3}k ", n / 1_000),
+        _ => format!("{:>3}M ", n / 1_000_000),
+    }
+}
 
 /// Draw the overview of `alignment` in `body`, at the view's scale. Lines
 /// of several sequences are drawn from `summary` when it is of the
@@ -19,7 +29,7 @@ pub fn draw_overview(
     frame: &mut Frame,
     alignment: &Alignment,
     view: &MsaView,
-    conserved: Option<&Conservation>,
+    look: Look,
     summary: Option<&Summary>,
     body: Rect,
 ) {
@@ -34,12 +44,21 @@ pub fn draw_overview(
     } = layout;
     let aln = Shape::of(alignment);
     let (per_line, per_cell) = (view.scale.rows, view.scale.cols);
-    let conserved = conserved.filter(|found| found.cols() == aln.cols);
+    // The target, when its differences are what is drawn.
+    let target = look
+        .target
+        .filter(|_| look.colouring == Colouring::Differences);
+    let conserved = look.conserved.filter(|found| found.cols() == aln.cols);
     let counted = conserved.is_some();
     let summary =
         summary.filter(|summary| summary.rows() == aln.rows && summary.cols() == aln.cols);
     // Cells are drawn from the summary when they hold whole blocks of it.
     let blocks = summary.filter(|summary| per_cell.is_multiple_of(summary.block()));
+    // So are marks, from the comparison with the target.
+    let marked = look.all.filter(|all| {
+        all.block()
+            .is_some_and(|block| per_cell.is_multiple_of(block))
+    });
     let selected = view.region(aln);
     // A line or cell is shaded when any of what it stands for is selected:
     // rows picked at full size need not start a line.
@@ -57,6 +76,7 @@ pub fn draw_overview(
     let buffer = frame.buffer_mut();
     let dim = Style::new().add_modifier(Modifier::DIM);
 
+    look.mark_sites(buffer, ruler, view.left, per_cell);
     // The real column of the first cell on screen and of every tenth,
     // each left out where it would run into the one before or off the edge.
     let mut free_from = ruler.x;
@@ -68,7 +88,11 @@ pub fn draw_overview(
         let x = ruler.x + offset;
         if offset % 10 == 0 {
             let label = (col + 1).to_string();
-            if x >= free_from && x + label.len() as u16 <= ruler.right() {
+            let width = label.len() as u16;
+            if x >= free_from
+                && x + width <= ruler.right()
+                && !look.is_site(view.left, offset, width, per_cell)
+            {
                 buffer.set_string(x, ruler.y, &label, dim);
                 free_from = x + label.len() as u16 + 1;
             }
@@ -79,6 +103,7 @@ pub fn draw_overview(
     }
 
     let mut tallies: Vec<Tally> = Vec::with_capacity(cells.width as usize);
+    let mut marks: Vec<Mark> = Vec::new();
     for line in 0..cells.height {
         let first = view.top + line as usize * per_line;
         if first >= aln.rows {
@@ -105,11 +130,16 @@ pub fn draw_overview(
             let found = view.search.as_ref().is_some_and(|search| {
                 search.revision == alignment.revision() && search.any_in(first..last)
             });
-            let style = if found {
-                Style::new().add_modifier(Modifier::UNDERLINED)
-            } else {
-                Style::new()
-            };
+            let mut style = Style::new();
+            if found {
+                style = style.add_modifier(Modifier::UNDERLINED);
+            }
+            if look
+                .target
+                .is_some_and(|target| (first..last).contains(&target.row()))
+            {
+                style = style.add_modifier(Modifier::BOLD);
+            }
             buffer.set_stringn(names.x, y, name, width, style);
         }
         if whole_rows && touched(first..last, 0..aln.cols) {
@@ -122,9 +152,24 @@ pub fn draw_overview(
             buffer.set_style(label, palette::SELECTED);
         }
 
+        // How many residues differ from the target's, in the sequence of the
+        // line where the most do.
+        if let Some(target) = target
+            && score.width > 0
+        {
+            let most = look
+                .all
+                .and_then(|all| (first..last).map(|row| all.row(row).differences()).max());
+            let text = match most {
+                _ if (first..last).eq([target.row()]) => String::new(),
+                Some(most) => count_text(most),
+                None => "  …  ".to_string(),
+            };
+            buffer.set_stringn(score.x, y, text, score.width as usize, Style::new());
+        }
         // The line's lowest score, from the summary when the line holds
         // several sequences.
-        if score.width > 0 {
+        if target.is_none() && score.width > 0 {
             let lowest = match (counted, summary) {
                 (false, _) => None,
                 (true, Some(summary)) => Some(
@@ -153,7 +198,12 @@ pub fn draw_overview(
         }
 
         let on_screen = view.left..view.left + cells.width as usize * per_cell;
-        if blocks.is_none() {
+        if let (Some(target), None) = (target, marked) {
+            alignment
+                .view()
+                .row_marks(first, on_screen.clone(), per_cell, target, &mut marks);
+        }
+        if target.is_none() && blocks.is_none() {
             alignment
                 .view()
                 .row_tallies(first, on_screen, per_cell, conserved, &mut tallies);
@@ -163,6 +213,19 @@ pub fn draw_overview(
             if col >= aln.cols {
                 break;
             }
+            let touched = touched(first..last, col..(col + per_cell).min(aln.cols));
+            if target.is_some() {
+                let mark = match marked.and_then(|all| Some((all, all.block()?))) {
+                    Some((all, block)) => {
+                        let from = col / block;
+                        all.mark(first..last, from..from + per_cell / block)
+                    }
+                    None => marks.get(offset as usize).copied().unwrap_or_default(),
+                };
+                let style = palette::mark(alignment.alphabet(), mark, touched);
+                buffer[(cells.x + offset, y)].set_char(' ').set_style(style);
+                continue;
+            }
             let tally = match blocks {
                 Some(summary) => {
                     let block = summary.block();
@@ -171,7 +234,7 @@ pub fn draw_overview(
                 }
                 None => tallies.get(offset as usize).copied().unwrap_or_default(),
             };
-            let style = if touched(first..last, col..(col + per_cell).min(aln.cols)) {
+            let style = if touched {
                 palette::SELECTED
             } else {
                 palette::overview(tally, counted)
@@ -189,6 +252,14 @@ mod tests {
     use ratatui::backend::TestBackend;
     use seqpeeq_core::{Progress, summary_block};
     use std::time::Instant;
+
+    #[test]
+    fn large_counts_are_shortened() {
+        assert_eq!(count_text(0), "   0 ");
+        assert_eq!(count_text(9_999), "9999 ");
+        assert_eq!(count_text(12_345), " 12k ");
+        assert_eq!(count_text(1_234_567), "  1M ");
+    }
 
     /// Run with `SEQPEEQ_BIG=<a 100,000 x 30,000 alignment> cargo test
     /// --release -p seqpeeq -- --ignored a_level_step`.
@@ -222,6 +293,13 @@ mod tests {
             cols: cells.width as usize,
         };
         let levels = levels(aln, screen, summary_block(aln.rows, aln.cols));
+        let look = Look {
+            colouring: Colouring::Conserved,
+            conserved: Some(&conserved),
+            target: None,
+            all: None,
+            sites: &[],
+        };
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
         for (zoom, scale) in levels.iter().enumerate().skip(1) {
             view.zoom = zoom;
@@ -229,16 +307,7 @@ mod tests {
             view.snap();
             let started = Instant::now();
             terminal
-                .draw(|frame| {
-                    draw_overview(
-                        frame,
-                        &alignment,
-                        &view,
-                        Some(&conserved),
-                        Some(&summary),
-                        area,
-                    )
-                })
+                .draw(|frame| draw_overview(frame, &alignment, &view, look, Some(&summary), area))
                 .unwrap();
             let took = started.elapsed();
             eprintln!("level {zoom} {scale:?}: {took:?}");

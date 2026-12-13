@@ -40,6 +40,30 @@ pub enum Colouring {
     /// A colour per kind of residue.
     Residue,
     Plain,
+    /// A colour for the residues that differ from the target's.
+    Differences,
+}
+
+impl Colouring {
+    /// The next one `c` goes to; that of the differences only with a
+    /// `target`.
+    pub fn next(self, target: bool) -> Colouring {
+        match self {
+            Colouring::Conserved => Colouring::Residue,
+            Colouring::Residue => Colouring::Plain,
+            Colouring::Plain if target => Colouring::Differences,
+            Colouring::Plain | Colouring::Differences => Colouring::Conserved,
+        }
+    }
+}
+
+/// The sequence the others are compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chosen {
+    /// Its [number](Alignment::row_id), which stays its own as rows move.
+    pub id: u32,
+    /// The colouring to go back to without it.
+    pub before: Colouring,
 }
 
 /// What a selection is made of.
@@ -342,6 +366,11 @@ pub struct MsaView {
     /// Columns given to sequence names.
     pub name_width: u16,
     pub colouring: Colouring,
+    /// The target, if one was chosen. It may have been deleted since.
+    pub target: Option<Chosen>,
+    /// The first column of the site last gone to. Cells of the overview
+    /// hold several, so the cursor alone does not say which it was.
+    pub site: Option<usize>,
     /// The run being selected, if one has been started. Moving the cursor
     /// extends it.
     pub select: Option<Select>,
@@ -375,6 +404,8 @@ impl MsaView {
             left: 0,
             name_width: 24,
             colouring: Colouring::Conserved,
+            target: None,
+            site: None,
             select: None,
             picked: None,
             typed: None,
@@ -628,6 +659,23 @@ impl MsaView {
         self.left = middle(self.cursor.col, screen.cols, aln.cols, self.scale.cols);
     }
 
+    /// The site last gone to, while it is in the cursor's cell.
+    pub fn site_under_cursor(&self) -> Option<usize> {
+        let cell = self.cursor.col..self.cursor.col + self.scale.cols;
+        self.site.filter(|site| cell.contains(site))
+    }
+
+    /// Put the cursor's column in the middle of a screen of `screen` lines
+    /// and cells, if it is not on it. The rows stay where they are.
+    pub fn show_col(&mut self, aln: Shape, screen: Shape) {
+        let shown = self.left..self.left + screen.cols * self.scale.cols;
+        if !shown.contains(&self.cursor.col) {
+            let top = self.top;
+            self.centre(screen, aln);
+            self.top = top;
+        }
+    }
+
     /// Pull the cursor and the screen back inside an alignment that may
     /// have shrunk.
     pub fn clamp(&mut self, aln: Shape) {
@@ -659,14 +707,6 @@ impl MsaView {
     /// One more band, back to one after the most.
     pub fn cycle_wrap(&mut self) {
         self.wrap = self.wrap % crate::ui::grid::MAX_BANDS + 1;
-    }
-
-    pub fn cycle_colouring(&mut self) {
-        self.colouring = match self.colouring {
-            Colouring::Conserved => Colouring::Residue,
-            Colouring::Residue => Colouring::Plain,
-            Colouring::Plain => Colouring::Conserved,
-        };
     }
 
     /// Make the names column wider (or, with a negative count, narrower).
@@ -891,12 +931,12 @@ mod tests {
         assert_eq!(view.name_width, 4);
         view.widen_names(50);
         assert_eq!(view.name_width, 60);
-        view.cycle_colouring();
-        assert_eq!(view.colouring, Colouring::Residue);
-        view.cycle_colouring();
-        assert_eq!(view.colouring, Colouring::Plain);
-        view.cycle_colouring();
-        assert_eq!(view.colouring, Colouring::Conserved);
+        let next = [Colouring::Residue, Colouring::Plain, Colouring::Conserved];
+        for expected in next {
+            view.colouring = view.colouring.next(false);
+            assert_eq!(view.colouring, expected);
+        }
+        assert_eq!(Colouring::Plain.next(true), Colouring::Differences);
     }
 
     #[test]

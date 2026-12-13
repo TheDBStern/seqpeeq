@@ -142,11 +142,15 @@ pub const ENTRIES: &[Entry] = &[
     },
     Entry {
         path: "msa sort",
-        syntax: "msa sort --by identity",
-        about: "Reorder the sequences by identity to the consensus. Gaps count as mismatches.",
+        syntax: "msa sort --by identity [--to NAME | --to-row ROW]",
+        about: "Reorder the sequences by identity to the consensus, or to one sequence with --to \
+                or --to-row. Gaps count as mismatches against the consensus. Against a sequence, \
+                gaps and Ns are ignored, and sequences covering less than half of it go last.",
         notes: &[
             "When the alignment is linked to one tree, the tree clades are reordered \
-                  instead and the rows follow the tree.",
+                  instead and the rows follow the tree. With --to, the clade holding that \
+                  sequence goes first.",
+            "--to takes a whole name, or the ID before its first space.",
         ],
     },
     Entry {

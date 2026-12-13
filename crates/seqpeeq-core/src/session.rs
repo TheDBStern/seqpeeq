@@ -15,7 +15,7 @@ use crate::pair::Pair;
 use crate::progress::Progress;
 use crate::tree::newick::save_newick;
 use crate::tree::reroot::some_names;
-use crate::tree::{Tree, TreeDoc, TreeExtraction};
+use crate::tree::{NodeId, Tree, TreeDoc, TreeExtraction};
 use crate::{BamCmd, Command, Error, Kind, MsaCmd, Result, SessionLog, TreeCmd};
 
 /// What an open file holds.
@@ -560,8 +560,9 @@ impl Session {
                 };
                 return Ok(self.hand_out(label, line, work));
             }
-            Command::Msa(MsaCmd::Sort { by }) => {
-                let sorting = self.current_alignment()?.plan_sort(by)?;
+            Command::Msa(MsaCmd::Sort { by, to, to_row }) => {
+                let alignment = self.current_alignment()?;
+                let sorting = alignment.plan_sort(by, to.as_deref(), to_row)?;
                 let index = self.current.expect("there is a current file");
                 let label = format!("sorting {}", self.datasets[index].file_name());
                 let dataset = self.datasets[index].id;
@@ -771,10 +772,10 @@ impl Session {
                 // The tree's clades in their new order, unless they are in
                 // it already.
                 let rotated = tree_at.map(|tree_at| {
-                    let scores = self.tip_scores(aln_at, tree_at, &sorted.scores);
+                    let (scores, first) = self.tip_scores(aln_at, tree_at, &sorted);
                     let tree = self.datasets[tree_at].tree().expect("a tree").tree();
                     let mut rotated = tree.clone();
-                    let moved = rotated.sort_clades(&scores);
+                    let moved = rotated.sort_clades(&scores, first);
                     (tree_at, moved.then_some(rotated))
                 });
                 let rows = self.datasets[aln_at].msa().expect("an alignment").rows();
@@ -1646,22 +1647,30 @@ impl Session {
     }
 
     /// The score of each tip of the tree at `tree_at`, by node number:
-    /// that of the first row of the alignment at `aln_at` with its name,
-    /// given each row's score in `scores`; `None` for a tip with no row.
-    fn tip_scores(&self, aln_at: usize, tree_at: usize, scores: &[f64]) -> Vec<Option<f64>> {
+    /// that of the first row of the alignment at `aln_at` with its name, as
+    /// `sorted` has it; `None` for a tip with no row or no score. With it,
+    /// the tip of the sequence the rows were compared with, if there is one.
+    fn tip_scores(
+        &self,
+        aln_at: usize,
+        tree_at: usize,
+        sorted: &Sorted,
+    ) -> (Vec<Option<f64>>, Option<NodeId>) {
         let names = NameMatch::with_ids(
             self.datasets[aln_at].msa().expect("an alignment"),
             self.match_ids,
         );
         let tree = self.datasets[tree_at].tree().expect("a tree").tree();
         let mut by_node = vec![None; tree.node_slots()];
+        let mut first = None;
         for tip in tree.tips() {
-            by_node[tip as usize] = tree
-                .label(tip)
-                .and_then(|name| names.rows(name).first())
-                .map(|&row| scores[row]);
+            let rows = tree.label(tip).map_or(&[][..], |name| names.rows(name));
+            by_node[tip as usize] = rows.first().and_then(|&row| sorted.scores[row]);
+            if first.is_none() && sorted.first.is_some_and(|target| rows.contains(&target)) {
+                first = Some(tip);
+            }
         }
-        by_node
+        (by_node, first)
     }
 
     /// Put the rows of every alignment kept in step with a tree in the
@@ -4562,6 +4571,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_sort_to_a_row_replays() {
+        use follow_tree::names;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.fa");
+        fs::write(&path, ">far\nAACC\n>x\nAAAA\n>x\nCCCC\n>near\nACCC\n").unwrap();
+        let log = dir.path().join("s.log");
+        let mut s = Session::with_clock(Some(SessionLog::new(log.clone())), fixed);
+        s.execute(open(&path)).unwrap();
+        ex(&mut s, "msa sort --by identity --to-row 3").unwrap();
+        let sorted = names(&s, 0);
+        assert_eq!(sorted, ["x", "near", "far", "x"]);
+        drop(s);
+        let text = fs::read_to_string(&log).unwrap();
+        let mut again = Session::new(None);
+        crate::replay(&text, &mut again).unwrap();
+        assert_eq!(names(&again, 0), sorted);
+    }
+
     /// Sorting a linked alignment reorders the tree's clades.
     mod linked_sort {
         use super::follow_tree::{names, tips};
@@ -4624,6 +4652,25 @@ mod tests {
             ex(&mut s, "redo").unwrap();
             assert_eq!(tips(&s, 1), ["r3", "r2", "r1"]);
             assert_eq!(names(&s, 0), ["r3", "r2", "r1"]);
+        }
+
+        #[test]
+        fn a_linked_sort_to_a_target_puts_its_clade_first() {
+            let dir = tempfile::tempdir().unwrap();
+            // Against t: a 0 of 8 differ, b 1, c 2 and s, its sister, 3.
+            let text = ">a\nACGTACGT\n>b\nACGTACGA\n>c\nACGTACCA\n>s\nACGTAACA\n>t x y\nACGTACGT\n";
+            fs::write(dir.path().join("s.fa"), text).unwrap();
+            fs::write(dir.path().join("t.nwk"), "((b,a),(c,(s,t)));").unwrap();
+            let mut s = opened(dir.path(), &["s.fa", "t.nwk"]);
+            ex(&mut s, "use 1").unwrap();
+            let out = ex(&mut s, "msa sort --by identity --to t").unwrap();
+            assert_eq!(tips(&s, 1), ["t", "s", "c", "a", "b"]);
+            assert_eq!(names(&s, 0), ["t x y", "s", "c", "a", "b"]);
+            assert_eq!(
+                out.message,
+                "sorted 5 sequences by identity to t; closest: a, 0 differences in 8 bases; \
+                 reordered the clades in t.nwk to match"
+            );
         }
 
         #[test]
