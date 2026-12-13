@@ -2,7 +2,7 @@
 //! over SSH and inside tmux where 24-bit colour often does not.
 
 use ratatui::style::{Color, Modifier, Style};
-use seqpeeq_core::{Alphabet, Differs, Mark, Tally};
+use seqpeeq_core::{Alphabet, Differs, Mark, Shades, Tally};
 
 /// Cells that carry their column's conserved residue.
 pub const SHADE: Style = Style::new().bg(Color::Indexed(24)).fg(Color::Indexed(255));
@@ -56,20 +56,25 @@ pub fn residue(alphabet: Alphabet, residue: u8) -> Style {
     }
 }
 
-/// A residue that differs from the target's: its own colour, or purple for
-/// the few amino acids that have none.
+/// A residue that differs from the target's: its own colour, or that of a
+/// stop for the few in a protein that have none.
 pub fn difference(alphabet: Alphabet, base: u8) -> Style {
     match residue(alphabet, base) {
-        Style { bg: None, .. } => Style::new()
-            .bg(Color::Indexed(SEVERAL))
-            .fg(Color::Indexed(16)),
+        Style { bg: None, .. } => Style::new().bg(Color::Indexed(STOP)).fg(Color::Indexed(16)),
         style => style,
     }
 }
 
-/// An overview cell holding several different residues that are not the
-/// target's.
-pub const SEVERAL: u8 = 140;
+/// A protein's stop where the target has none. The rare residues U and O,
+/// which have no colour either, share it.
+pub const STOP: u8 = 196;
+
+/// Overview cells holding several different residues that are not the
+/// target's, from those where the fewest differ to the most.
+pub const SHADES: [u8; 4] = [97, 140, 183, 225];
+
+/// Such a cell while there are no steps to shade it by.
+pub const SEVERAL: u8 = SHADES[1];
 
 /// A base with bases inserted just before it.
 pub const INSERTION: Style = Style::new().bg(Color::Indexed(93)).fg(Color::Indexed(255));
@@ -163,13 +168,17 @@ pub fn overview(tally: Tally, counted: bool) -> Style {
 pub const QUIET: u8 = 236;
 
 /// How an overview cell holding `mark` is drawn beside a target: in the
-/// colour of the residue that differs, however few do; otherwise grey, or
-/// without colour if it is more than half gaps. A selection shows only
-/// where nothing differs.
-pub fn mark(alphabet: Alphabet, mark: Mark, selected: bool) -> Style {
+/// colour of the residue that differs, however few do, or in the one of
+/// `shades` for how much differs if several do; otherwise grey, or without
+/// colour if it is more than half gaps. A selection shows only where
+/// nothing differs.
+pub fn mark(alphabet: Alphabet, mark: Mark, shades: Option<Shades>, selected: bool) -> Style {
     match mark.differs {
         Differs::One(base) => difference(alphabet, base),
-        Differs::Several => Style::new().bg(Color::Indexed(SEVERAL)),
+        Differs::Several => {
+            let shade = shades.map_or(SEVERAL, |shades| SHADES[shades.step(mark.share())]);
+            Style::new().bg(Color::Indexed(shade))
+        }
         Differs::No if selected => SELECTED,
         Differs::No if mark.is_gappy() => Style::new(),
         Differs::No => Style::new().bg(Color::Indexed(QUIET)),

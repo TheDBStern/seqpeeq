@@ -17,7 +17,7 @@ use std::ops::Range;
 use ratatui::Frame;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Padding, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -296,6 +296,7 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
             conserved: app.conservation(),
             target: compared.map(|compared| &*compared.target),
             all: compared.and_then(|compared| compared.all.as_deref()),
+            shades: app.shades(),
             sites: compared
                 .and_then(|compared| compared.sites.as_ref())
                 .filter(|sites| sites.group.is_some())
@@ -575,21 +576,53 @@ pub fn job_text(label: &str, fraction: Option<f64>) -> String {
     }
 }
 
+/// What the shades of zoomed-out cells stand for: a square of each, with
+/// the percentages between them. Where two steps are the same, no cell has
+/// the shade between them, and it is left out.
+fn shade_key(shades: seqpeeq_core::Shades) -> Vec<Span<'static>> {
+    let steps = shades.steps();
+    let [least, rest @ ..] = crate::palette::SHADES;
+    let square = |shade| Span::styled("■", Style::new().fg(Color::Indexed(shade)));
+    let mut spans = vec![square(least)];
+    for (i, shade) in rest.into_iter().enumerate() {
+        match steps.get(i + 1) {
+            Some(next) if *next == steps[i] => continue,
+            Some(_) => spans.push(Span::styled(steps[i].to_string(), dim())),
+            None => spans.push(Span::styled(format!("{}%", steps[i]), dim())),
+        }
+        spans.push(square(shade));
+    }
+    spans.push(Span::styled(" · ", dim()));
+    spans
+}
+
 fn draw_info(frame: &mut Frame, app: &App, area: Rect) {
     let (left, right) = info_text(app);
     frame.render_widget(Paragraph::new(left), area);
     if right.is_empty() {
         return;
     }
-    // The right half wins where the two would meet.
-    let width = (right.width() as u16 + 1).min(area.width);
+    // The right half wins where the two would meet, and the key, which is
+    // shown whole or not at all, gives way to the right half.
+    let right = Span::styled(right, dim());
+    let mut line = Line::from(vec![Span::styled(" ", dim()), right.clone()]);
+    if let Some(shades) = app.shades() {
+        let mut spans = vec![Span::styled(" ", dim())];
+        spans.extend(shade_key(shades));
+        spans.push(right);
+        let keyed = Line::from(spans);
+        if keyed.width() <= area.width as usize {
+            line = keyed;
+        }
+    }
+    let width = (line.width() as u16).min(area.width);
     let at = Rect {
         x: area.right() - width,
         width,
         ..area
     };
     frame.render_widget(Clear, at);
-    frame.render_widget(Paragraph::new(format!(" {right}")).style(dim()), at);
+    frame.render_widget(Paragraph::new(line), at);
 }
 
 fn draw_log(frame: &mut Frame, app: &App, area: Rect) {
@@ -2066,6 +2099,185 @@ pub(crate) mod tests {
             overview_cell(&app, 1, 302 / 16),
             Color::Indexed(palette::SEVERAL)
         );
+    }
+
+    /// A target of all A, and a row whose every 16 columns start with that
+    /// many of `differing`, C and G by turns.
+    fn graded(differing: &[usize]) -> String {
+        let row: String = differing
+            .iter()
+            .flat_map(|&n| (0..16).map(move |i| if i >= n { 'A' } else { ['C', 'G'][i % 2] }))
+            .collect();
+        format!(">t\n{}\n>r\n{row}\n", "A".repeat(row.len()))
+    }
+
+    /// 640 columns, of which 2, 4, 8 and 12 in 16 differ by turns.
+    fn four_shades() -> String {
+        graded(&[2, 4, 8, 12].repeat(10))
+    }
+
+    /// The information row, and the colors of the key's squares in it.
+    fn info_row(app: &App, width: u16) -> (String, Vec<Color>) {
+        let terminal = render(app, width, 12);
+        let y = regions(app, Rect::new(0, 0, width, 12)).info.y;
+        let buffer = terminal.backend().buffer();
+        let squares = (0..width)
+            .map(|x| &buffer[(x, y)])
+            .filter(|cell| cell.symbol() == "■")
+            .map(|cell| cell.fg)
+            .collect();
+        (rows(&terminal)[y as usize].clone(), squares)
+    }
+
+    const FOUR: [Color; 4] = [
+        Color::Indexed(97),
+        Color::Indexed(140),
+        Color::Indexed(183),
+        Color::Indexed(225),
+    ];
+
+    #[test]
+    fn cells_are_shaded_by_how_much_differs() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert_eq!(app.alignment().unwrap().1.scale.cols, 16);
+        assert_eq!([0, 1, 2, 3].map(|cell| overview_cell(&app, 1, cell)), FOUR);
+        assert_eq!(
+            [36, 37, 38, 39].map(|cell| overview_cell(&app, 1, cell)),
+            FOUR
+        );
+        assert_eq!(overview_cell(&app, 0, 3), Color::Indexed(palette::QUIET));
+    }
+
+    #[test]
+    fn zooming_fits_the_steps_again() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        assert_eq!(app.shades().unwrap().steps(), [25, 50, 75]);
+        keys(&mut app, "+");
+        settle(&mut app);
+        assert_eq!(app.alignment().unwrap().1.scale.cols, 8);
+        assert_eq!(app.shades().unwrap().steps(), [50, 50, 100]);
+    }
+
+    #[test]
+    fn steps_never_outlive_what_they_were_fitted_to() {
+        let half = [6, 8, 10, 12].repeat(5);
+        let (mut app, _dir) = with_text(&graded(&[[2, 4, 8, 12].repeat(5), half.clone()].concat()));
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let before = app.shades().unwrap();
+        app.enqueue(Command::Msa(seqpeeq_core::MsaCmd::DeleteCols {
+            cols: "1-320".parse().unwrap(),
+        }));
+        settle(&mut app);
+        // The zoom level follows the new width at the next turn.
+        settle(&mut app);
+        let (mut fresh, _other) = with_text(&graded(&half));
+        keys(&mut fresh, "tz");
+        settle(&mut fresh);
+        let scale = |app: &App| app.alignment().unwrap().1.scale;
+        assert_eq!(scale(&app), scale(&fresh));
+        assert!(app.shades().is_some());
+        assert_eq!(app.shades(), fresh.shades());
+        assert_ne!(app.shades(), Some(before));
+        // Beside r, all that differs is an A.
+        keys(&mut app, "jt");
+        settle(&mut app);
+        assert_eq!(app.shades(), None);
+        keys(&mut app, "kt");
+        settle(&mut app);
+        assert_eq!(app.shades(), fresh.shades());
+        keys(&mut app, "t");
+        settle(&mut app);
+        assert_eq!(app.shades(), None);
+    }
+
+    #[test]
+    fn a_selection_does_not_hide_a_shade() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tzjV");
+        settle(&mut app);
+        assert!(view_mut(&mut app).select.is_some());
+        assert_eq!([0, 1, 2, 3].map(|cell| overview_cell(&app, 1, cell)), FOUR);
+    }
+
+    #[test]
+    fn shades_wait_for_the_comparison() {
+        let (mut app, _dir) = with_text(&four_shades());
+        app.inline_cells = 0;
+        keys(&mut app, "tz");
+        app.pump();
+        for cell in 0..4 {
+            assert_eq!(
+                overview_cell(&app, 1, cell),
+                Color::Indexed(palette::SEVERAL)
+            );
+        }
+        assert_eq!(info_row(&app, 120).1, []);
+        settle(&mut app);
+        assert_eq!(info_row(&app, 120).1, FOUR);
+    }
+
+    #[test]
+    fn the_key_shows_the_steps_and_gives_way_whole() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tz");
+        settle(&mut app);
+        let right = "target t · each cell: 16 columns × 1 sequence";
+        assert_eq!(info_text(&app).1, right);
+        let whole = format!("■25■50■75%■ · {right}");
+        let (row, squares) = info_row(&app, 80);
+        assert!(row.ends_with(&format!(" {whole}")), "{row}");
+        assert_eq!(squares, FOUR);
+        // A space before it, and no more room than that.
+        let width = whole.width() as u16 + 1;
+        assert_eq!(info_row(&app, width).0, format!(" {whole}"));
+        let (row, squares) = info_row(&app, width - 1);
+        assert!(
+            row.ends_with(&format!(" {right}")) && row.starts_with("rows 1"),
+            "{row}"
+        );
+        assert_eq!(squares, []);
+        // Nor with other colors, nor at full size.
+        keys(&mut app, "c");
+        settle(&mut app);
+        assert_eq!(info_row(&app, 80).1, []);
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "t");
+        settle(&mut app);
+        assert_eq!(info_row(&app, 80).1, []);
+    }
+
+    #[test]
+    fn the_key_leaves_out_a_shade_that_is_never_drawn() {
+        let (mut app, _dir) = with_text(&four_shades());
+        keys(&mut app, "tz+");
+        settle(&mut app);
+        assert_eq!(app.shades().unwrap().steps(), [50, 50, 100]);
+        let (row, squares) = info_row(&app, 80);
+        assert!(row.contains(" ■50■100%■ · target t"), "{row}");
+        assert_eq!(squares, [FOUR[0], FOUR[2], FOUR[3]]);
+    }
+
+    #[test]
+    fn a_lone_stop_is_red() {
+        let row = "MKLWQEFH".repeat(80);
+        let mut other = row.clone();
+        other.replace_range(10..11, "*");
+        let (mut app, _dir) = with_text(&format!(">t\n{row}\n>r\n{other}\n"));
+        keys(&mut app, "t");
+        settle(&mut app);
+        let cells = grid_of(&app).unwrap().cells;
+        let terminal = render(&app, 80, 12);
+        let cell = &terminal.backend().buffer()[(cells.x + 10, cells.y + 1)];
+        assert_eq!((cell.symbol(), cell.bg), ("*", Color::Indexed(196)));
+        keys(&mut app, "z");
+        settle(&mut app);
+        assert_eq!(overview_cell(&app, 1, 0), Color::Indexed(196));
+        assert_eq!(overview_cell(&app, 1, 1), Color::Indexed(palette::QUIET));
     }
 
     #[test]

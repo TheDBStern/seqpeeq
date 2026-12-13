@@ -73,6 +73,30 @@ mod tests {
     }
 
     #[test]
+    fn lines_of_several_sequences_have_cells_of_whole_blocks() {
+        // They are drawn, and shaded, from stored blocks alone.
+        let mut seen = 0;
+        for rows in [2, 500, 40_000, 3_000_000] {
+            for cols in [1, 90, 5_000, 30_000, 4_000_000] {
+                let block = seqpeeq_core::summary_block(rows, cols);
+                for screen in [(1, 1), (10, 40), (60, 250)] {
+                    let aln = Shape { rows, cols };
+                    let screen = Shape {
+                        rows: screen.0,
+                        cols: screen.1,
+                    };
+                    for scale in levels(aln, screen, block).iter().filter(|s| s.rows > 1) {
+                        let block = block.expect("rows shrink only with blocks");
+                        assert!(scale.cols.is_multiple_of(block), "{aln:?} {scale:?}");
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 100);
+    }
+
+    #[test]
     fn only_what_does_not_fit_is_shrunk() {
         let screen = Shape { rows: 20, cols: 50 };
         assert_eq!(

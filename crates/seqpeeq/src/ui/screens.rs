@@ -202,7 +202,23 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
         ("coverage", fg(palette::DEPTH)),
         ("insertion", palette::INSERTION.bg.expect("a background")),
         ("selected", palette::SELECTED.bg.expect("a background")),
-        ("several", ratatui::style::Color::Indexed(palette::SEVERAL)),
+        (
+            "share-1",
+            ratatui::style::Color::Indexed(palette::SHADES[0]),
+        ),
+        (
+            "share-2",
+            ratatui::style::Color::Indexed(palette::SHADES[1]),
+        ),
+        (
+            "share-3",
+            ratatui::style::Color::Indexed(palette::SHADES[2]),
+        ),
+        (
+            "share-4",
+            ratatui::style::Color::Indexed(palette::SHADES[3]),
+        ),
+        ("stop", ratatui::style::Color::Indexed(palette::STOP)),
         ("base-a", fg(palette::base(b'A'))),
         ("base-c", fg(palette::base(b'C'))),
         ("base-g", fg(palette::base(b'G'))),

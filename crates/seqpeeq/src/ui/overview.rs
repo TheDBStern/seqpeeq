@@ -222,7 +222,7 @@ pub fn draw_overview(
                     }
                     None => marks.get(offset as usize).copied().unwrap_or_default(),
                 };
-                let style = palette::mark(alignment.alphabet(), mark, touched);
+                let style = palette::mark(alignment.alphabet(), mark, look.shades, touched);
                 buffer[(cells.x + offset, y)].set_char(' ').set_style(style);
                 continue;
             }
@@ -298,6 +298,7 @@ mod tests {
             conserved: Some(&conserved),
             target: None,
             all: None,
+            shades: None,
             sites: &[],
         };
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
@@ -311,6 +312,38 @@ mod tests {
                 .unwrap();
             let took = started.elapsed();
             eprintln!("level {zoom} {scale:?}: {took:?}");
+            assert!(took.as_millis() < 100, "level {zoom} took {took:?}");
+        }
+
+        // The same beside a target, with the steps to shade it by.
+        let target = seqpeeq_core::Target::of(&alignment, alignment.row_id(0)).unwrap();
+        let started = Instant::now();
+        let all = alignment.view().compare(&target, &Progress::new()).unwrap();
+        eprintln!("compared in {:?}", started.elapsed());
+        for (zoom, scale) in levels.iter().enumerate().skip(1) {
+            view.zoom = zoom;
+            view.scale = *scale;
+            view.snap();
+            let started = Instant::now();
+            let shades = alignment
+                .view()
+                .shades(&all, &target, scale.rows, scale.cols);
+            let fitted = started.elapsed();
+            let look = Look {
+                colouring: Colouring::Differences,
+                conserved: None,
+                target: Some(&target),
+                all: Some(&all),
+                shades,
+                sites: &[],
+            };
+            let started = Instant::now();
+            terminal
+                .draw(|frame| draw_overview(frame, &alignment, &view, look, None, area))
+                .unwrap();
+            let took = started.elapsed();
+            eprintln!("level {zoom} {scale:?}: {shades:?} in {fitted:?}, drawn in {took:?}");
+            assert!(fitted.as_millis() < 100, "level {zoom} took {fitted:?}");
             assert!(took.as_millis() < 100, "level {zoom} took {took:?}");
         }
     }

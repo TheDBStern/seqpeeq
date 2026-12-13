@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{Alignment, Comparison, Conservation, Site, Target};
+use seqpeeq_core::{Alignment, Comparison, Conservation, Shades, Site, Target};
 use unicode_width::UnicodeWidthChar;
 
 use crate::msa_view::{Cell, Colouring, MsaView, Pending, Shape};
@@ -268,6 +268,8 @@ pub struct Look<'a> {
     pub target: Option<&'a Target>,
     /// How they compare, when that is known.
     pub all: Option<&'a Comparison>,
+    /// The steps to shade zoomed-out cells by, if there are any.
+    pub shades: Option<Shades>,
     /// The grouping sites, to mark on the ruler, ascending.
     pub sites: &'a [Site],
 }

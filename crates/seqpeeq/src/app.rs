@@ -554,6 +554,7 @@ impl App {
         }
         // First: without a target other colors are drawn, which need counts.
         self.refresh_comparison();
+        self.refresh_shades();
         self.refresh_sites();
         self.refresh_conservation();
         self.refresh_summary();
