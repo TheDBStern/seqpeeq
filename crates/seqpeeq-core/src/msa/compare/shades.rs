@@ -8,6 +8,10 @@ use crate::msa::View;
 const SAMPLE: usize = 10_000;
 /// The fewest cells with several kinds of difference worth grading.
 const FEWEST: usize = 20;
+/// Nor are they worth it when they are fewer than one in so many cells: the
+/// sequences are near-identical there, and one SNP more in a small cell is
+/// several points of its share.
+const RARE: usize = 20;
 /// The least that the first and last step must be apart, in percentage
 /// points, for the shades to say anything.
 const APART: u8 = 2;
@@ -45,7 +49,7 @@ impl View {
     /// The steps to shade cells of `per_line` rows and `per_cell` columns
     /// by: the quartiles of how much differs, over the cells of the whole
     /// alignment that hold several kinds of difference. `None` when those
-    /// are few or much alike. `all` compares this state with `target`.
+    /// are few, rare or much alike. `all` compares this state with `target`.
     pub fn shades(
         &self,
         all: &Comparison,
@@ -58,7 +62,9 @@ impl View {
         let block = all.block().filter(|&block| per_cell.is_multiple_of(block));
         let mut marks = Vec::new();
         let mut shares = Vec::new();
+        let mut seen = 0;
         for cell in sample(self.rows().div_ceil(per_line) * cells) {
+            seen += 1;
             let (row, col) = (cell / cells * per_line, cell % cells * per_cell);
             let mark = match block {
                 Some(block) => {
@@ -74,7 +80,7 @@ impl View {
                 shares.push(mark.share());
             }
         }
-        if shares.len() < FEWEST {
+        if shares.len() < FEWEST || shares.len() * RARE < seen {
             return None;
         }
         shares.sort_unstable();
@@ -150,6 +156,19 @@ mod tests {
         assert_eq!(shades(&graded(20, &cycle(19)), 1, 20), None);
         assert!(shades(&graded(20, &cycle(20)), 1, 20).is_some());
         assert_eq!(shades(&graded(20, &[0; 40]), 1, 20), None);
+    }
+
+    #[test]
+    fn rare_cells_among_near_identical_sequences_are_not_graded() {
+        // 2 or 3 SNPs in 64 columns are 3 or 5%: one SNP more is no shade.
+        let among = |alike: usize| {
+            let mut differing = [2, 3].repeat(20);
+            differing.resize(40 + alike, 0);
+            shades(&graded(64, &differing), 1, 64)
+        };
+        // With the target's, 800 cells: 1 in 20. Then one cell more each.
+        assert!(among(360).is_some());
+        assert_eq!(among(361), None);
     }
 
     #[test]
