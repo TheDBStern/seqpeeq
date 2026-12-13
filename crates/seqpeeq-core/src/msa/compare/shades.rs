@@ -8,9 +8,9 @@ use crate::msa::View;
 const SAMPLE: usize = 10_000;
 /// The fewest cells with several kinds of difference worth grading.
 const FEWEST: usize = 20;
-/// Nor are they worth it when they are fewer than one in so many cells: the
-/// sequences are near-identical there, and one SNP more in a small cell is
-/// several points of its share.
+/// Nor are they worth it when they are fewer than one in so many of the
+/// cells where anything is compared: the sequences are near-identical, and
+/// one SNP more in a small cell is several points of its share.
 const RARE: usize = 20;
 /// The least that the first and last step must be apart, in percentage
 /// points, for the shades to say anything.
@@ -62,9 +62,8 @@ impl View {
         let block = all.block().filter(|&block| per_cell.is_multiple_of(block));
         let mut marks = Vec::new();
         let mut shares = Vec::new();
-        let mut seen = 0;
+        let mut compared = 0;
         for cell in sample(self.rows().div_ceil(per_line) * cells) {
-            seen += 1;
             let (row, col) = (cell / cells * per_line, cell % cells * per_cell);
             let mark = match block {
                 Some(block) => {
@@ -76,11 +75,12 @@ impl View {
                     marks.first().copied().unwrap_or_default()
                 }
             };
+            compared += usize::from(mark.compared > 0);
             if mark.differs == Differs::Several {
                 shares.push(mark.share());
             }
         }
-        if shares.len() < FEWEST || shares.len() * RARE < seen {
+        if shares.len() < FEWEST || shares.len() * RARE < compared {
             return None;
         }
         shares.sort_unstable();
@@ -169,6 +169,21 @@ mod tests {
         // With the target's, 800 cells: 1 in 20. Then one cell more each.
         assert!(among(360).is_some());
         assert_eq!(among(361), None);
+    }
+
+    #[test]
+    fn a_target_that_covers_little_is_graded_where_it_does() {
+        // A gene beside a genome: 800 columns of 32,000.
+        let gene = graded(20, &cycle(40));
+        let mut text = String::new();
+        for (row, rest) in [(0, "----"), (1, "ACGT")] {
+            let mut residues = Vec::new();
+            gene.residues(row, 0..800, &mut residues);
+            let residues = String::from_utf8(residues).unwrap();
+            text.push_str(&format!(">{row}\n{residues}{}\n", rest.repeat(7_800)));
+        }
+        let found = shades(&Alignment::from_text(&text), 1, 20).unwrap();
+        assert_eq!(found.steps(), [30, 50, 70]);
     }
 
     #[test]
