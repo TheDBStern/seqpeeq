@@ -751,6 +751,7 @@ const HELP_TREE: &[HelpRow] = &[
     ("Enter", "open, close"),
     ("+ - z", "zoom"),
     ("b", "branch lengths"),
+    ("c", "collapse branches"),
     ("/", "find"),
     ("n N", "next, previous"),
     ("v", "select"),

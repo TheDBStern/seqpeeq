@@ -85,6 +85,7 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 | `Enter` | open, close |
 | `+ - z` | zoom |
 | `b` | branch lengths |
+| `c` | collapse branches |
 | `/` | find |
 | `n N` | next, previous |
 | `v` | select |

@@ -28,7 +28,7 @@ pub struct TreeLayout {
 /// Whether the shown clade is drawn to scale: lengths are wanted and some
 /// tip in it lies beyond it.
 fn to_scale(doc: &TreeDoc, view: &TreeView) -> bool {
-    let facts = doc.facts();
+    let (_, facts) = view.drawn(doc);
     !view.equal && facts.reach(view.shown) > facts.depth(view.shown)
 }
 
@@ -88,19 +88,30 @@ impl Geometry {
         (!self.equal).then_some(self.per)
     }
 
-    /// The column a branch from the line at `from` ends at for node `n`.
-    fn place(&self, doc: &TreeDoc, n: NodeId, from: usize) -> usize {
-        let facts = doc.facts();
+    /// The column a branch from the line at `from` ends at for node `n`:
+    /// `from` itself for a tip with no branch.
+    fn place(&self, doc: &TreeDoc, view: &TreeView, n: NodeId, from: usize) -> usize {
+        if view.on_line(doc, n) {
+            return from;
+        }
+        let (_, facts) = view.drawn(doc);
         let dist = if self.equal {
             f64::from(facts.steps(n).saturating_sub(self.base.1))
         } else {
             f64::from(facts.depth(n) - self.base.0)
         };
         let scaled = (dist * self.per).round().clamp(0.0, self.cap as f64) as usize;
+        // An open node leaves a column for the branches of its tips, so
+        // that none of them looks like a tip with no branch.
+        let cap = if view.is_open(n) {
+            self.cap.saturating_sub(1).max(1)
+        } else {
+            self.cap
+        };
         // A child sits right of its parent while there is room; a ladder
         // deeper than the branches' width shares the last column instead
         // of running off the screen and taking its names with it.
-        (1 + scaled).max(from + 1).min(self.cap).max(from)
+        (1 + scaled).max(from + 1).min(cap).max(from)
     }
 
     /// Row `y`'s parent's column and the column its branch ends at.
@@ -109,17 +120,17 @@ impl Geometry {
         if n == view.shown {
             return (0, 1);
         }
-        let from = doc
-            .tree()
+        let (tree, _) = view.drawn(doc);
+        let from = tree
             .parent(n)
             .and_then(|p| self.open.get(&p))
             .map_or(0, |o| o.x);
-        (from, self.place(doc, n, from))
+        (from, self.place(doc, view, n, from))
     }
 }
 
 fn geometry(doc: &TreeDoc, view: &TreeView, branch_width: usize) -> Geometry {
-    let (tree, facts) = (doc.tree(), doc.facts());
+    let (tree, facts) = view.drawn(doc);
     let (length, steps) = view.farthest;
     let equal = view.equal || length <= 0.0;
     let far = if equal {
@@ -158,7 +169,7 @@ fn geometry(doc: &TreeDoc, view: &TreeView, branch_width: usize) -> Geometry {
                     .parent(m)
                     .and_then(|p| g.open.get(&p))
                     .map_or(0, |o| o.x);
-                (from, g.place(doc, m, from))
+                (from, g.place(doc, view, m, from))
             };
             let (first, last) = view.span.get(&m).copied().unwrap_or_default();
             g.open.insert(
@@ -261,7 +272,7 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         buffer.set_string(area.x + 1, area.y, fit(header, room), Style::new());
     }
     let g = geometry(doc, view, layout.branch_width as usize);
-    let tree = doc.tree();
+    let (tree, _) = view.drawn(doc);
     let rows = layout.rows;
     let (top, height, width) = (view.top, rows.height as usize, rows.width as usize);
     let on_screen = |y: usize| y >= top && y < top + height;
@@ -275,7 +286,11 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
     // A spacer row holds only its node's joint, drawn with the open nodes.
     for y in (top.min(end)..end).filter(|&y| !view.rows[y].spacer) {
         let (from, to) = g.row(doc, view, y);
-        lines.branch(from, to, y, LEFT | RIGHT);
+        if view.on_line(doc, view.rows[y].node) {
+            lines.set(from, y, RIGHT);
+        } else {
+            lines.branch(from, to, y, LEFT | RIGHT);
+        }
     }
     for (&n, o) in &g.open {
         let jy = view.junction.get(&n).copied().unwrap_or(o.first);
@@ -383,9 +398,19 @@ fn tips(n: usize) -> String {
     }
 }
 
-/// `t.nwk · 500 tips · linked to a.fa (480 of 500) · showing 12 tips: A … B`.
+/// `1 branch` or `12 branches`.
+pub fn branches(n: usize) -> String {
+    if n == 1 {
+        "1 branch".to_string()
+    } else {
+        format!("{n} branches")
+    }
+}
+
+/// `t.nwk · 500 tips · linked to a.fa (480 of 500) · showing 12 tips: A … B
+/// · 12 branches ≤ 0.000005 collapsed`.
 pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&str>) -> String {
-    let (tree, facts) = (doc.tree(), doc.facts());
+    let (tree, facts) = view.drawn(doc);
     let mut text = format!("{file} · {}", tips(facts.total_tips()));
     if let (Some(name), Some(link)) = (linked, view.link) {
         text.push_str(&format!(
@@ -402,6 +427,15 @@ pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&s
             name(facts.last_tip(view.shown))
         ));
     }
+    if let Some(short) = &view.short
+        && let Some(collapsed) = &short.collapsed
+    {
+        text.push_str(&format!(
+            " · {} ≤ {} collapsed",
+            branches(collapsed.hidden),
+            short.most
+        ));
+    }
     text
 }
 
@@ -409,7 +443,7 @@ pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&s
 /// label instead of the ends when it has one that is not a support), with
 /// `  (3 match)` when the search finds tips inside.
 pub fn row_text(doc: &TreeDoc, view: &TreeView, row: &Row) -> String {
-    let (tree, facts) = (doc.tree(), doc.facts());
+    let (tree, facts) = view.drawn(doc);
     let n = row.node;
     if row.spacer {
         return String::new();
@@ -483,7 +517,9 @@ pub fn node_position(
         Some(o) => (o.x, *view.junction.get(&n)?),
         None => {
             let i = view.rows.iter().position(|row| row.node == n)?;
-            (g.row(doc, view, i).1, i)
+            // A tip with no branch is clicked just right of the line.
+            let on_line = view.on_line(doc, n);
+            (g.row(doc, view, i).1 + usize::from(on_line), i)
         }
     };
     let rows = layout.rows;
@@ -494,8 +530,8 @@ pub fn node_position(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tree_view::TreeSearch;
     use crate::tree_view::tests::{Doc, T, doc, random_tree_text, tip};
+    use crate::tree_view::{TreeSearch, drawn};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use unicode_width::UnicodeWidthStr;
@@ -512,6 +548,34 @@ mod tests {
         view.refit(doc.tree(), doc.facts(), layout.rows.height as usize);
         let layout = tree_layout(area, doc.get(), &view);
         (doc, view, layout)
+    }
+
+    /// [`laid_out`] with the short branches drawn as none.
+    fn laid_out_short(text: &str, width: u16, height: u16) -> (Doc, TreeView, TreeLayout) {
+        let (doc, mut view, layout) = laid_out(text, width, height);
+        view.collapse(doc.get());
+        refit(&doc, &mut view, layout.rows.height);
+        let layout = tree_layout(Rect::new(0, 0, width, height), doc.get(), &view);
+        (doc, view, layout)
+    }
+
+    fn refit(doc: &Doc, view: &mut TreeView, rows: u16) {
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc.get(), short.as_deref());
+        view.refit(tree, facts, rows as usize);
+    }
+
+    fn draw_short(text: &str, width: u16, height: u16) -> String {
+        let (doc, view, _) = laid_out_short(text, width, height);
+        render(&doc, &view, width, height)
+    }
+
+    /// The line of `screen` that ends with the tip `name`.
+    fn line_of<'a>(screen: &'a str, name: &str) -> &'a str {
+        screen
+            .lines()
+            .find(|l| l.ends_with(&format!(" {name}")))
+            .unwrap_or_else(|| panic!("no {name}:\n{screen}"))
     }
 
     fn render(doc: &Doc, view: &TreeView, width: u16, height: u16) -> String {
@@ -690,6 +754,73 @@ mod tests {
                 .all(|l| l.starts_with(" ├") || l.starts_with(" └")),
             "{screen}"
         );
+    }
+
+    /// Issue 37's tree: sequences on near-zero branches, joined in an order
+    /// that means nothing.
+    const NEAR: &str = "((seqA:0.000001,(target:0.000001,(seqB:0.000002,\
+seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
+
+    #[test]
+    fn short_branches_draw_as_one_polytomy() {
+        insta::assert_snapshot!(draw_short(NEAR, 50, 10));
+    }
+
+    #[test]
+    fn a_tip_with_no_branch_is_clicked_by_its_name() {
+        let (doc, view, layout) = laid_out_short(NEAR, 50, 10);
+        let doc = doc.get();
+        let target = tip(doc.tree(), "target");
+        let polytomy = view.drawn(doc).0.parent(target).unwrap();
+        let (x, y) = node_position(&layout, doc, &view, target).unwrap();
+        assert_eq!(hit(&layout, doc, &view, x, y), Some(target));
+        assert_eq!(hit(&layout, doc, &view, x - 1, y), Some(polytomy));
+        assert_eq!(
+            node_position(&layout, doc, &view, polytomy).unwrap().0,
+            x - 1,
+            "the tip is clicked right after the line"
+        );
+    }
+
+    #[test]
+    fn a_zoomed_clade_of_zero_lengths_keeps_its_tips_on_the_line() {
+        let (doc, mut view, layout) = laid_out_short("(((A:0,B:0,C:0):1,D:1):1,E:2);", 40, 9);
+        view.zoom = doc.tree().parent(tip(doc.tree(), "A")).unwrap();
+        view.cursor = view.zoom;
+        refit(&doc, &mut view, layout.rows.height);
+        let screen = render(&doc, &view, 40, 9);
+        assert!(line_of(&screen, "A").ends_with("┌ A"), "{screen}");
+        assert!(line_of(&screen, "B").ends_with("┼ B"), "{screen}");
+        view.equal = true;
+        let screen = render(&doc, &view, 40, 9);
+        assert!(line_of(&screen, "A").ends_with("─ A"), "{screen}");
+        assert!(line_of(&screen, "B").ends_with("─ B"), "{screen}");
+    }
+
+    #[test]
+    fn a_tree_with_only_short_branches_is_drawn_as_before() {
+        let text = "((A:0,B:0):0,C:0);";
+        let screen = draw_short(text, 40, 8);
+        assert_eq!(screen, draw(text, 40, 8));
+        assert!(!screen.contains("collapsed"), "{screen}");
+    }
+
+    #[test]
+    fn a_real_branch_at_the_far_edge_still_has_a_column() {
+        // A's parent is as far right as the farthest tip, within a column.
+        let screen = draw_short("((A:0.0001,B:0,C:0.0001):1,D:0.5);", 40, 8);
+        assert!(line_of(&screen, "A").ends_with("┌─ A"), "{screen}");
+        assert!(line_of(&screen, "B").ends_with("┼ B"), "{screen}");
+        assert!(line_of(&screen, "C").ends_with("└─ C"), "{screen}");
+    }
+
+    #[test]
+    fn the_header_counts_the_collapsed_branches() {
+        let header = |text| draw_short(text, 80, 10).lines().next().unwrap().to_string();
+        assert!(header(NEAR).ends_with("5 tips · 2 branches ≤ 0.000005 collapsed"));
+        assert!(header("((A:1,B:1):0.000001,C:1);").ends_with(" · 1 branch ≤ 0.000005 collapsed"));
+        let only_tips = header("((A:0,B:1):1,C:1);");
+        assert!(only_tips.ends_with("3 tips"), "{only_tips}");
     }
 
     /// `(t0:1,(t1:1,(…,t{n-1}:1)…));`, written in one pass.

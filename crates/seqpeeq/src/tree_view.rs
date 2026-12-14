@@ -3,8 +3,32 @@
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::Arc;
 
-use seqpeeq_core::{LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
+use seqpeeq_core::{Collapsed, LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
+
+/// The longest branch drawn as none until `c` says otherwise: programs
+/// write 0.000001 or so for a branch of no length.
+pub const SHORT: f64 = 0.000005;
+
+/// The short branches of one state of a tree.
+#[derive(Debug)]
+pub struct Short {
+    /// The longest branch that is short.
+    pub most: f64,
+    /// The tree without the internal nodes on short branches; `None` when
+    /// there is no such node.
+    pub collapsed: Option<Collapsed>,
+}
+
+/// The tree and facts to lay out, draw, move and click on: without the
+/// nodes on short branches, whose numbers are the same in both.
+pub fn drawn<'a>(doc: &'a TreeDoc, short: Option<&'a Short>) -> (&'a Tree, &'a TreeFacts) {
+    match short.and_then(|short| short.collapsed.as_ref()) {
+        Some(collapsed) => (&collapsed.tree, &collapsed.facts),
+        None => (doc.tree(), doc.facts()),
+    }
+}
 
 /// One row of the drawn tree: a tip, a collapsed clade, or a spacer that
 /// holds only the joint of `node` between its two middle children.
@@ -97,6 +121,11 @@ pub struct TreeView {
     pub closed: HashSet<NodeId>,
     /// Branches drawn with equal lengths.
     pub equal: bool,
+    /// The longest branch to draw as none; `None` draws every branch.
+    pub threshold: Option<f64>,
+    /// The tree's short branches, worked out by [`TreeView::collapse`];
+    /// `None` when none is drawn as none.
+    pub short: Option<Arc<Short>>,
     pub search: Option<TreeSearch>,
     pub found: Option<NodeId>,
     /// In drawing order, top to bottom.
@@ -258,6 +287,8 @@ impl TreeView {
             opened: HashSet::new(),
             closed: HashSet::new(),
             equal: false,
+            threshold: Some(SHORT),
+            short: None,
             search: None,
             found: None,
             rows: Vec::new(),
@@ -275,6 +306,51 @@ impl TreeView {
             at: None,
             root,
         }
+    }
+
+    /// Work the short branches out again, for `doc` as it now is and the
+    /// threshold. A cursor or zoom on a node now hidden moves up to the
+    /// nearest node drawn.
+    pub fn collapse(&mut self, doc: &TreeDoc) {
+        let tree = doc.tree();
+        self.short = self
+            .threshold
+            .filter(|&most| !tree.all_short(most))
+            .map(|most| {
+                Arc::new(Short {
+                    most,
+                    collapsed: tree.collapsed(most),
+                })
+            });
+        let short = self.short.clone();
+        let (_, facts) = drawn(doc, short.as_deref());
+        let up = |n: NodeId| {
+            let mut at = n;
+            while !facts.contains(at) {
+                // A node an edit removed is for `repair` to replace.
+                let Some(parent) = doc.facts().contains(at).then(|| tree.parent(at)).flatten()
+                else {
+                    return n;
+                };
+                at = parent;
+            }
+            at
+        };
+        (self.cursor, self.zoom) = (up(self.cursor), up(self.zoom));
+    }
+
+    /// The tree and facts to lay out, draw, move and click on.
+    pub fn drawn<'a>(&'a self, doc: &'a TreeDoc) -> (&'a Tree, &'a TreeFacts) {
+        drawn(doc, self.short.as_deref())
+    }
+
+    /// Whether `n` is a tip drawn on its parent's line, with no branch.
+    pub fn on_line(&self, doc: &TreeDoc, n: NodeId) -> bool {
+        let Some(short) = self.short.as_ref().filter(|_| !self.equal) else {
+            return false;
+        };
+        let tree = doc.tree();
+        tree.is_tip(n) && tree.length(n).is_some_and(|length| length <= short.most)
     }
 
     /// Pick `n` alone.
