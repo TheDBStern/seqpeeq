@@ -5,6 +5,7 @@ pub(crate) mod edit;
 mod facts;
 pub(crate) mod newick;
 pub(crate) mod reroot;
+mod short;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 use cols::Cols;
 pub use facts::TreeFacts;
 pub use newick::Parsed;
+pub use short::Collapsed;
 
 use crate::Result;
 use crate::command::tree::{NodeSel, TreeCmd};

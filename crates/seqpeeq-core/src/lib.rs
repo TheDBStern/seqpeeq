@@ -36,4 +36,4 @@ pub use replay::{ReplayReport, replay};
 pub use session::{
     Content, Dataset, Finished, Job, LinkSummary, Outcome, Session, Started, check_input,
 };
-pub use tree::{NodeId, Parsed, Tree, TreeDoc, TreeFacts};
+pub use tree::{Collapsed, NodeId, Parsed, Tree, TreeDoc, TreeFacts};
