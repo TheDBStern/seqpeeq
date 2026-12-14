@@ -370,9 +370,6 @@ pub fn info_text(app: &App) -> (String, String) {
     if let Some(name) = &target {
         right.push(format!("target {name}"));
     }
-    if let Some((_, doc, view)) = app.tree() {
-        right.extend(tree::target_text(doc, view, app.screen.width as usize));
-    }
     if let Some(busy) = &app.busy {
         right.push(job_text(&busy.label, busy.progress.fraction()));
     }
@@ -531,9 +528,6 @@ pub fn info_text(app: &App) -> (String, String) {
                 parts.push(format!("support {support}"));
             }
         }
-        if let Some(length) = tree.length(n) {
-            parts.push(format!("length {length}"));
-        }
         if let Some(distances) = &view.distances
             && tree.is_tip(n)
             && view.target != Some(n)
@@ -541,10 +535,15 @@ pub fn info_text(app: &App) -> (String, String) {
             let distance = tree::distance_text(distances.nearest(n));
             parts.push(format!("{distance} from target"));
         }
+        if let Some(length) = tree.length(n) {
+            parts.push(format!("length {length}"));
+        }
         left = parts.join(" · ");
-        right.extend(tree::picks_text(doc, view));
-        if doc.is_modified() {
-            right.push("unsaved".to_string());
+        // A column is left between the two halves.
+        let room = (app.screen.width as usize).saturating_sub(1);
+        let text = tree::right_text(doc, view, std::mem::take(&mut right), room);
+        if !text.is_empty() {
+            right.push(text);
         }
     }
     match app.mode {
@@ -600,7 +599,17 @@ fn shade_key(shades: seqpeeq_core::Shades) -> Vec<Span<'static>> {
 }
 
 fn draw_info(frame: &mut Frame, app: &App, area: Rect) {
-    let (left, right) = info_text(app);
+    let (mut left, right) = info_text(app);
+    if app.tree().is_some() {
+        // Part of a distance or a length reads as another one, so the left
+        // half gives way to the right by whole parts.
+        let taken = if right.is_empty() {
+            0
+        } else {
+            right.width() + 1
+        };
+        left = tree::whole_parts(&left, (area.width as usize).saturating_sub(taken));
+    }
     frame.render_widget(Paragraph::new(left), area);
     if right.is_empty() {
         return;

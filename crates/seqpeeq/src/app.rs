@@ -6019,7 +6019,7 @@ mod tests {
             ("A · length 1", "target A · closest: B 3")
         );
         put_cursor(&mut app, "B");
-        assert_eq!(ui::info_text(&app).0, "B · length 2 · 3 from target");
+        assert_eq!(ui::info_text(&app).0, "B · 3 from target · length 2");
         let (mut app, _dir) = with_tree("(T:0,A:0.000003,B:0.000002,C:0.000006,D:0.1);");
         aim(&mut app, "T");
         assert_eq!(
@@ -6120,6 +6120,57 @@ mod tests {
         let row = screen.iter().find(|row| row.contains("closest:")).unwrap();
         assert!(row.contains("… 0.000002 (+2 as close)"), "{row}");
         assert!(row.contains("target ttt"), "{row}");
+    }
+
+    /// The information row at `width` columns.
+    fn information_row(app: &mut App, width: u16) -> String {
+        app.status.clear();
+        app.resize(Size::new(width, 24));
+        let screen = render_rows(app, width, 24);
+        screen[22].clone()
+    }
+
+    #[test]
+    fn the_information_row_never_cuts_a_number() {
+        for long in [1, 4, 18, 40] {
+            let name = |letter: &str| letter.repeat(long);
+            let (t, a, b, c) = (name("t"), name("a"), name("b"), name("c"));
+            let (mut app, _dir) = with_tree(&format!(
+                "({t}:0.00001,{a}:0.00002,{b}:0.00002,({c}:0.00213,z:0.5):0.1,y:0.00002);"
+            ));
+            let whole = [
+                "0.00001", "0.00002", "0.00003", "0.00213", "0.102", "1", "2", "(+2",
+            ];
+            let check = |app: &mut App, what: &str| {
+                for width in 1..=130 {
+                    let row = information_row(app, width);
+                    for word in row.split_whitespace() {
+                        if word.starts_with(['0', '1', '2', '3', '4', '5', '.', '(']) {
+                            assert!(whole.contains(&word), "{what}, {width}: {row}");
+                        }
+                    }
+                    assert_eq!(
+                        row.contains("closest:"),
+                        row.contains(" 0.00003 (+2 as close)"),
+                        "the closest is never named without its ties: {width}: {row}"
+                    );
+                }
+            };
+            check(&mut app, "no target");
+            aim(&mut app, &t);
+            check(&mut app, "a target");
+            put_cursor(&mut app, &c);
+            check(&mut app, "the cursor elsewhere");
+            run_typed(&mut app, "tree ladderize");
+            type_str(&mut app, "v");
+            check(&mut app, "one pick, unsaved");
+            assert!(information_row(&mut app, 80).contains("closest:"));
+            put_cursor(&mut app, &t);
+            type_str(&mut app, " ");
+            check(&mut app, "two picks, unsaved");
+            let row = information_row(&mut app, 80);
+            assert!(row.contains("selected: 2 tips · 0.102 apart"), "{row}");
+        }
     }
 
     #[test]

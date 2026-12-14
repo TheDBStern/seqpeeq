@@ -421,11 +421,21 @@ pub fn branches(n: usize) -> String {
     }
 }
 
-/// `t.nwk · 500 tips · linked to a.fa (480 of 500) · showing 12 tips: A … B
-/// · 12 branches ≤ 0.000005 collapsed`.
+/// `t.nwk · 500 tips · 12 branches ≤ 0.000005 collapsed · linked to a.fa
+/// (480 of 500) · showing 12 tips: A … B`.
 pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&str>) -> String {
     let (tree, facts) = view.drawn(doc);
     let mut text = format!("{file} · {}", tips(facts.total_tips()));
+    // First, as a narrow screen cuts the end: what is hidden is always said.
+    if let Some(short) = &view.short
+        && let Some(collapsed) = &short.collapsed
+    {
+        text.push_str(&format!(
+            " · {} ≤ {} collapsed",
+            branches(collapsed.hidden),
+            short.most
+        ));
+    }
     if let (Some(name), Some(link)) = (linked, view.link) {
         text.push_str(&format!(
             " · linked to {name} ({} of {})",
@@ -439,15 +449,6 @@ pub fn header_text(file: &str, doc: &TreeDoc, view: &TreeView, linked: Option<&s
             tips(facts.tips(view.shown) as usize),
             name(facts.first_tip(view.shown)),
             name(facts.last_tip(view.shown))
-        ));
-    }
-    if let Some(short) = &view.short
-        && let Some(collapsed) = &short.collapsed
-    {
-        text.push_str(&format!(
-            " · {} ≤ {} collapsed",
-            branches(collapsed.hidden),
-            short.most
         ));
     }
     text
@@ -517,15 +518,13 @@ pub fn tip_name(tree: &Tree, n: NodeId) -> &str {
         .unwrap_or("(unnamed)")
 }
 
-/// `target NAME · closest: seqA 0.000002 (+2 as close)`, the names cut so
-/// that the numbers fit the screen's `width`; `None` without a target.
-pub fn target_text(doc: &TreeDoc, view: &TreeView, width: usize) -> Option<String> {
+/// `target NAME · closest: seqA 0.000002 (+2 as close)`, the names cut to
+/// `most` columns. Without `closest`, only the target.
+fn target_text(doc: &TreeDoc, view: &TreeView, most: usize, closest: bool) -> Option<String> {
     let (target, distances) = (view.target?, view.distances.as_ref()?);
-    // 44 columns hold the words and the numbers around the two names.
-    let most = (width.saturating_sub(44) / 2).clamp(8, 24);
     let name = |n| fit(tip_name(doc.tree(), n), most);
     let mut text = format!("target {}", name(target));
-    if let Some((tip, length)) = distances.closest() {
+    if let Some((tip, length)) = distances.closest().filter(|_| closest) {
         text.push_str(&format!(
             " · closest: {} {}",
             name(tip),
@@ -538,26 +537,93 @@ pub fn target_text(doc: &TreeDoc, view: &TreeView, width: usize) -> Option<Strin
     Some(text)
 }
 
-/// What is picked, with the distance between two picked tips, or (without
-/// a target) from the one picked to the cursor's.
-pub fn picks_text(doc: &TreeDoc, view: &TreeView) -> Option<String> {
+/// The distance between two picked tips, or (without a target) from the one
+/// picked to the cursor's: `selected: 2 tips · 0.0021 apart`.
+fn apart_text(doc: &TreeDoc, view: &TreeView) -> Option<String> {
     let (tree, facts) = (doc.tree(), doc.facts());
-    let apart = |a, b| distance_text(tree.distance(facts, a, b));
-    Some(match view.picked[..] {
-        [] => return None,
-        [one] => {
-            let mut text = format!("selected: {}", tips(facts.tips(one) as usize));
-            let cursor = view.cursor;
-            if view.target.is_none() && cursor != one && tree.is_tip(one) && tree.is_tip(cursor) {
-                text.push_str(&format!(" · {} from cursor", apart(one, cursor)));
+    let cursor = view.cursor;
+    let (a, b, what) = match view.picked[..] {
+        [a, b] => (a, b, "2 tips · {} apart"),
+        [a] if view.target.is_none() && a != cursor => (a, cursor, "1 tip · {} from cursor"),
+        _ => return None,
+    };
+    let distance = (tree.is_tip(a) && tree.is_tip(b)).then(|| tree.distance(facts, a, b))?;
+    Some(format!(
+        "selected: {}",
+        what.replace("{}", &distance_text(distance))
+    ))
+}
+
+/// The right half of the information row in `room` columns: the target and
+/// the closest tip, `jobs`, what is picked, and whether there are unsaved
+/// edits. Only whole parts are shown, since part of a distance reads as
+/// another distance; what was asked for last stays longest.
+pub fn right_text(doc: &TreeDoc, view: &TreeView, jobs: Vec<String>, room: usize) -> String {
+    const LEAST: usize = 8;
+    const MOST: usize = 24;
+    // Where each part goes; they are tried in another order.
+    const TARGET: usize = 0;
+    const JOBS: usize = 1;
+    const PICKS: usize = 2;
+    const UNSAVED: usize = 3;
+    let mut parts: [Option<String>; 4] = Default::default();
+    let line = |parts: &[Option<String>; 4]| {
+        let shown: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+        shown.join(" · ")
+    };
+    let add = |parts: &mut [Option<String>; 4], at: usize, text: Option<String>| {
+        if parts[at].is_none() && text.is_some() {
+            parts[at] = text;
+            if line(parts).width() > room {
+                parts[at] = None;
             }
-            text
         }
-        [a, b] if tree.is_tip(a) && tree.is_tip(b) => {
-            format!("selected: 2 tips · {} apart", apart(a, b))
+    };
+    add(&mut parts, PICKS, apart_text(doc, view));
+    let mut closest = true;
+    add(&mut parts, TARGET, target_text(doc, view, LEAST, closest));
+    if parts[TARGET].is_none() {
+        closest = false;
+        add(&mut parts, TARGET, target_text(doc, view, LEAST, closest));
+    }
+    let unsaved = doc.is_modified().then(|| "unsaved".to_string());
+    add(&mut parts, UNSAVED, unsaved);
+    add(
+        &mut parts,
+        JOBS,
+        (!jobs.is_empty()).then(|| jobs.join(" · ")),
+    );
+    let picked = match view.picked[..] {
+        [] => None,
+        [one] => Some(doc.facts().tips(one) as usize),
+        _ => Some(view.picked_tips(doc.tree()).len()),
+    };
+    let picked = picked.map(|n| format!("selected: {}", tips(n)));
+    add(&mut parts, PICKS, picked);
+    // The names take what is left, up to a share of the row: the cursor's
+    // tip is named on the left.
+    if parts[TARGET].is_some() {
+        let share = (room.saturating_sub(44) / 2).clamp(LEAST, MOST);
+        for most in (LEAST..=share).rev() {
+            parts[TARGET] = target_text(doc, view, most, closest);
+            if line(&parts).width() <= room {
+                break;
+            }
         }
-        _ => format!("selected: {}", tips(view.picked_tips(tree).len())),
-    })
+    }
+    line(&parts)
+}
+
+/// As many of the parts of `text`, between ` · `, as fit in `room`
+/// columns; the first is cut if it must be.
+pub fn whole_parts(text: &str, room: usize) -> String {
+    let mut text = text;
+    while text.width() > room
+        && let Some((before, _)) = text.rsplit_once(" · ")
+    {
+        text = before;
+    }
+    fit(text, room)
 }
 
 /// A distance, or `?` when a missing length hides it.
@@ -997,6 +1063,28 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
         assert!(header("((A:1,B:1):0.000001,C:1);").ends_with(" · 1 branch ≤ 0.000005 collapsed"));
         let only_tips = header("((A:0,B:1):1,C:1);");
         assert!(only_tips.ends_with("3 tips"), "{only_tips}");
+    }
+
+    #[test]
+    fn the_collapsed_branches_are_counted_before_what_a_narrow_header_loses() {
+        let (doc, mut view, _) = laid_out_short(NEAR, 80, 10);
+        view.link = Some(seqpeeq_core::LinkSummary {
+            alignment: 1,
+            matched: 5,
+            tips: 5,
+        });
+        view.zoom = view
+            .drawn(doc.get())
+            .0
+            .parent(tip(doc.tree(), "seqA"))
+            .unwrap();
+        view.cursor = view.zoom;
+        refit(&doc, &mut view, 8);
+        assert_eq!(
+            header_text("t.nwk", doc.get(), &view, Some("a.fa")),
+            "t.nwk · 5 tips · 2 branches ≤ 0.000005 collapsed · linked to a.fa (5 of 5) \
+             · showing 4 tips: seqA … seqC"
+        );
     }
 
     /// `(t0:1,(t1:1,(…,t{n-1}:1)…));`, written in one pass.
