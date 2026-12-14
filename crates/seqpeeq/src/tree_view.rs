@@ -5,7 +5,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
-use seqpeeq_core::{Collapsed, LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
+use seqpeeq_core::{Collapsed, Distances, LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
 
 /// The longest branch drawn as none until `c` says otherwise: programs
 /// write 0.000001 or so for a branch of no length.
@@ -126,6 +126,11 @@ pub struct TreeView {
     /// The tree's short branches, worked out by [`TreeView::collapse`];
     /// `None` when none is drawn as none.
     pub short: Option<Arc<Short>>,
+    /// The tip the others' distances are measured from.
+    pub target: Option<NodeId>,
+    /// Those distances, worked out by [`TreeView::measure`]; `None` while
+    /// the target is not in the tree.
+    pub distances: Option<Arc<Distances>>,
     pub search: Option<TreeSearch>,
     pub found: Option<NodeId>,
     /// In drawing order, top to bottom.
@@ -289,6 +294,8 @@ impl TreeView {
             equal: false,
             threshold: Some(SHORT),
             short: None,
+            target: None,
+            distances: None,
             search: None,
             found: None,
             rows: Vec::new(),
@@ -337,6 +344,18 @@ impl TreeView {
             at
         };
         (self.cursor, self.zoom) = (up(self.cursor), up(self.zoom));
+    }
+
+    /// Work the distances from the target out again, for `doc` as it now
+    /// is. Tips within the threshold of the closest are as close.
+    pub fn measure(&mut self, doc: &TreeDoc) {
+        self.distances = self
+            .target
+            .filter(|&target| doc.facts().contains(target))
+            .map(|target| {
+                let within = self.threshold.unwrap_or(0.0);
+                Arc::new(Distances::from_tip(doc.tree(), target, within))
+            });
     }
 
     /// The tree and facts to lay out, draw, move and click on.

@@ -6,7 +6,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::{NodeId, TreeDoc};
+use seqpeeq_core::{NodeId, Tree, TreeDoc, length_text};
 use unicode_width::UnicodeWidthStr;
 
 use super::grid::fit;
@@ -44,7 +44,7 @@ pub fn tree_layout(area: Rect, doc: &TreeDoc, view: &TreeView) -> TreeLayout {
     let end = (view.top + rows.height as usize).min(view.rows.len());
     let widest = view.rows[view.top.min(end)..end]
         .iter()
-        .map(|row| row_text(doc, view, row).width())
+        .map(|row| row_text(doc, view, row).width() + row_note(doc, view, row).width())
         .max()
         .unwrap_or(0);
     let width = area.width as usize;
@@ -262,6 +262,9 @@ fn bar_length(most: f64) -> Option<(f64, String)> {
     Some((m * unit, text))
 }
 
+/// The columns of a name that its note never takes.
+const LEAST_NAME: usize = 4;
+
 /// Draw the tree in `area`: `header` on the first row, then the rows on
 /// screen, then the scale bar when there is one.
 pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str, area: Rect) {
@@ -342,10 +345,20 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         if start >= width {
             continue;
         }
-        let text = fit(&row_text(doc, view, &row), width - start);
+        let room = width - start;
+        let (name, mut note) = (row_text(doc, view, &row), row_note(doc, view, &row));
+        // The name is cut before its note, which is shown whole or not at
+        // all: part of a distance reads as another distance.
+        if note.width() + name.width().min(LEAST_NAME) > room {
+            note.clear();
+        }
+        let text = fit(&name, room - note.width());
         let mut style = Style::new();
+        if view.target == Some(row.node) {
+            style = style.add_modifier(Modifier::BOLD);
+        }
         if selected(view, y) {
-            style = palette::SELECTED;
+            style = style.patch(palette::SELECTED);
         }
         if matches
             .is_some_and(|search| search.inside.get(row.node as usize).is_some_and(|&k| k > 0))
@@ -356,7 +369,8 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
             style = style.add_modifier(Modifier::REVERSED);
         }
         let p = at(start, y);
-        buffer.set_string(p.x, p.y, text, style);
+        let (end, _) = buffer.set_stringn(p.x, p.y, text, room, style);
+        buffer.set_string(end, p.y, note, dim);
     }
     if view.is_open(view.cursor)
         && let Some(o) = g.open.get(&view.cursor)
@@ -469,6 +483,86 @@ pub fn row_text(doc: &TreeDoc, view: &TreeView, row: &Row) -> String {
         text.push_str(&format!("  ({k} match)"));
     }
     text
+}
+
+/// What follows a row's name when there is a target: a tip's distance from
+/// it, or that of a closed clade's nearest tip.
+pub fn row_note(doc: &TreeDoc, view: &TreeView, row: &Row) -> String {
+    let (Some(target), Some(distances)) = (view.target, &view.distances) else {
+        return String::new();
+    };
+    if row.spacer {
+        return String::new();
+    }
+    let n = row.node;
+    let mut note = String::new();
+    let (_, facts) = view.drawn(doc);
+    let order = |n| facts.order(n);
+    let here = (order(facts.first_tip(n))..=order(facts.last_tip(n))).contains(&order(target));
+    if here {
+        note.push_str("  ◂");
+    }
+    // The target alone has no other tip to be far from.
+    if !here || facts.tips(n) > 1 {
+        let from = if row.collapsed { "from " } else { "" };
+        note.push_str(&format!("  {from}{}", distance_text(distances.nearest(n))));
+    }
+    note
+}
+
+/// A tip's name, or `(unnamed)`.
+pub fn tip_name(tree: &Tree, n: NodeId) -> &str {
+    tree.label(n)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("(unnamed)")
+}
+
+/// `target NAME · closest: seqA 0.000002 (+2 as close)`, the names cut so
+/// that the numbers fit the screen's `width`; `None` without a target.
+pub fn target_text(doc: &TreeDoc, view: &TreeView, width: usize) -> Option<String> {
+    let (target, distances) = (view.target?, view.distances.as_ref()?);
+    // 44 columns hold the words and the numbers around the two names.
+    let most = (width.saturating_sub(44) / 2).clamp(8, 24);
+    let name = |n| fit(tip_name(doc.tree(), n), most);
+    let mut text = format!("target {}", name(target));
+    if let Some((tip, length)) = distances.closest() {
+        text.push_str(&format!(
+            " · closest: {} {}",
+            name(tip),
+            length_text(length)
+        ));
+        if distances.as_close() > 0 {
+            text.push_str(&format!(" (+{} as close)", distances.as_close()));
+        }
+    }
+    Some(text)
+}
+
+/// What is picked, with the distance between two picked tips, or (without
+/// a target) from the one picked to the cursor's.
+pub fn picks_text(doc: &TreeDoc, view: &TreeView) -> Option<String> {
+    let (tree, facts) = (doc.tree(), doc.facts());
+    let apart = |a, b| distance_text(tree.distance(facts, a, b));
+    Some(match view.picked[..] {
+        [] => return None,
+        [one] => {
+            let mut text = format!("selected: {}", tips(facts.tips(one) as usize));
+            let cursor = view.cursor;
+            if view.target.is_none() && cursor != one && tree.is_tip(one) && tree.is_tip(cursor) {
+                text.push_str(&format!(" · {} from cursor", apart(one, cursor)));
+            }
+            text
+        }
+        [a, b] if tree.is_tip(a) && tree.is_tip(b) => {
+            format!("selected: 2 tips · {} apart", apart(a, b))
+        }
+        _ => format!("selected: {}", tips(view.picked_tips(tree).len())),
+    })
+}
+
+/// A distance, or `?` when a missing length hides it.
+pub fn distance_text(distance: Option<f64>) -> String {
+    distance.map_or("?".to_string(), length_text)
 }
 
 /// The node at a screen cell: a row's node anywhere right of its parent's
@@ -764,6 +858,88 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
     #[test]
     fn short_branches_draw_as_one_polytomy() {
         insta::assert_snapshot!(draw_short(NEAR, 50, 10));
+    }
+
+    /// Make the tip `name` the target.
+    fn aim(doc: &Doc, view: &mut TreeView, name: &str) {
+        view.target = Some(tip(doc.tree(), name));
+        view.measure(doc.get());
+    }
+
+    #[test]
+    fn distances_follow_the_names() {
+        let (doc, mut view, _) = laid_out_short(NEAR, 50, 10);
+        aim(&doc, &mut view, "target");
+        insta::assert_snapshot!(render(&doc, &view, 50, 10));
+        let mut terminal = Terminal::new(TestBackend::new(50, 10)).unwrap();
+        terminal
+            .draw(|frame| draw_tree(frame, doc.get(), &view, "", frame.area()))
+            .unwrap();
+        let cells = terminal.backend().buffer().content();
+        let bold: String = cells
+            .iter()
+            .filter(|cell| cell.modifier.contains(Modifier::BOLD))
+            .map(|cell| cell.symbol())
+            .collect();
+        assert_eq!(bold, "target");
+    }
+
+    #[test]
+    fn a_closed_clade_shows_its_nearest_tip() {
+        let note = |text: &str, target: &str, clade: Option<&str>, name: &str| {
+            let (doc, mut view, _) = laid_out(text, 50, 10);
+            aim(&doc, &mut view, target);
+            let n = tip(doc.tree(), clade.unwrap_or(name));
+            let node = clade.map_or(n, |_| doc.tree().parent(n).unwrap());
+            let row = Row {
+                node,
+                collapsed: clade.is_some(),
+                spacer: false,
+            };
+            row_note(doc.get(), &view, &row)
+        };
+        let text = "((A:1,B:2):3,(C:4,D:5):6);";
+        assert_eq!(note(text, "A", Some("C"), ""), "  from 14");
+        assert_eq!(note(text, "A", Some("A"), ""), "  ◂  from 3");
+        assert_eq!(note(text, "A", None, "A"), "  ◂");
+        assert_eq!(note(text, "A", None, "D"), "  15");
+        let missing = "((A:1,B):3,(C,D):6,(E:1)X:1);";
+        assert_eq!(note(missing, "A", Some("C"), ""), "  from ?");
+        assert_eq!(note(missing, "A", None, "C"), "  ?");
+        assert_eq!(note(missing, "A", Some("A"), ""), "  ◂  from ?");
+        assert_eq!(note(missing, "E", Some("E"), ""), "  ◂");
+    }
+
+    #[test]
+    fn a_distance_is_shown_whole_or_not_at_all() {
+        let name = |letter: &str| letter.repeat(30);
+        let (a, b, t) = (name("a"), name("b"), name("t"));
+        let text = format!("(({a}:0.021449,{b}:0.5):0.1,{t}:0.2);");
+        let (mut whole, mut cut) = (0, 0);
+        for width in 1..=90 {
+            let (doc, mut view, _) = laid_out(&text, width, 8);
+            view.equal = true;
+            aim(&doc, &mut view, &t);
+            let screen = render(&doc, &view, width, 8);
+            for line in screen.lines().skip(1) {
+                let note = match line.trim_start_matches([' ', '─', '│', '┌', '└', '┤']) {
+                    rest if rest.starts_with('a') => "  0.321",
+                    rest if rest.starts_with('b') => "  0.8",
+                    rest if rest.starts_with('t') => "  ◂",
+                    _ => continue,
+                };
+                if line.ends_with(note) {
+                    whole += 1;
+                    cut += usize::from(line.contains('…'));
+                } else {
+                    assert!(!line.contains(['0', '.', '◂']), "{width}: {line}");
+                }
+            }
+        }
+        assert!(
+            whole > cut && cut > 0,
+            "{whole} whole, {cut} with a cut name"
+        );
     }
 
     #[test]

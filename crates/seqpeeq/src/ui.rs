@@ -370,6 +370,9 @@ pub fn info_text(app: &App) -> (String, String) {
     if let Some(name) = &target {
         right.push(format!("target {name}"));
     }
+    if let Some((_, doc, view)) = app.tree() {
+        right.extend(tree::target_text(doc, view, app.screen.width as usize));
+    }
     if let Some(busy) = &app.busy {
         right.push(job_text(&busy.label, busy.progress.fraction()));
     }
@@ -531,15 +534,15 @@ pub fn info_text(app: &App) -> (String, String) {
         if let Some(length) = tree.length(n) {
             parts.push(format!("length {length}"));
         }
-        left = parts.join(" · ");
-        match view.picked[..] {
-            [] => {}
-            [one] => right.push(format!("selected: {}", tips(facts.tips(one)))),
-            _ => {
-                let count = view.picked_tips(tree).len() as u32;
-                right.push(format!("selected: {}", tips(count)));
-            }
+        if let Some(distances) = &view.distances
+            && tree.is_tip(n)
+            && view.target != Some(n)
+        {
+            let distance = tree::distance_text(distances.nearest(n));
+            parts.push(format!("{distance} from target"));
         }
+        left = parts.join(" · ");
+        right.extend(tree::picks_text(doc, view));
         if doc.is_modified() {
             right.push("unsaved".to_string());
         }
@@ -752,6 +755,7 @@ const HELP_TREE: &[HelpRow] = &[
     ("+ - z", "zoom"),
     ("b", "branch lengths"),
     ("c", "collapse branches"),
+    ("t", "distances to this tip"),
     ("/", "find"),
     ("n N", "next, previous"),
     ("v", "select"),

@@ -1,0 +1,14 @@
+---
+source: crates/seqpeeq/src/ui/tree.rs
+expression: "render(&doc, &view, 50, 10)"
+---
+ t.nwk · 5 tips · 2 branches ≤ 0.000005 collapsed
+                  ┌ seqA  0.000003
+                  ├ target  ◂
+ ┌────────────────┤
+─┤                ├ seqB  0.000004
+ │                └─ seqC  0.000032
+ └───────────────────────────────── seqD  0.003
+
+
+ ├───────┤ 0.0005
