@@ -6088,6 +6088,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pruned_target_leaves_the_picks_their_distance() {
+        let (mut app, _dir) = with_tree(FAR);
+        aim(&mut app, "A");
+        run_typed(&mut app, "tree prune --tip A");
+        put_cursor(&mut app, "C");
+        type_str(&mut app, " ");
+        put_cursor(&mut app, "D");
+        assert_eq!(
+            ui::info_text(&app).1,
+            "selected: 1 tip · 9 from cursor · unsaved"
+        );
+    }
+
+    #[test]
     fn distances_follow_edits() {
         let (mut app, _dir) = with_tree(FAR);
         let right = |app: &App| ui::info_text(app).1.replace(" · unsaved", "");

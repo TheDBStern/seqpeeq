@@ -544,7 +544,7 @@ fn apart_text(doc: &TreeDoc, view: &TreeView) -> Option<String> {
     let cursor = view.cursor;
     let (a, b, what) = match view.picked[..] {
         [a, b] => (a, b, "2 tips · {} apart"),
-        [a] if view.target.is_none() && a != cursor => (a, cursor, "1 tip · {} from cursor"),
+        [a] if view.distances.is_none() && a != cursor => (a, cursor, "1 tip · {} from cursor"),
         _ => return None,
     };
     let distance = (tree.is_tip(a) && tree.is_tip(b)).then(|| tree.distance(facts, a, b))?;

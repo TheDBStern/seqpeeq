@@ -116,8 +116,9 @@ no length.
 there. Branches of 0.000005 or less are therefore drawn as none: a tip on one sits on the line of its clade (`├ seqA`),
 and the clades on them are merged into one with many branches. The line above the tree says how many were collapsed. `c`
 changes the longest branch to collapse: `0` collapses only branches of length 0, and an empty line draws every branch. In a
-tree of whole bacterial genomes one SNP can be less than 0.000005, so set it lower there. This changes only the drawing:
-edits, saved files and distances use the tree as it is in the file.
+tree of whole bacterial genomes one SNP can be less than 0.000005, so set it lower there. A tree whose every branch is
+that short is drawn in full, since collapsing it would leave one flat list. This changes only the drawing: edits, saved
+files and distances use the tree as it is in the file.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
