@@ -131,6 +131,8 @@ to it. Select its relatives, and `}` goes to the sites that set them apart (`▼
 
 ![The example tree, linked to the alignment](docs/screens/tree.svg)
 
+In a tree, `t` shows how far every tip is from the one under the cursor, and names the closest.
+
 **Reads against a reference.** Type `g chr1:1001` and zoom in (`+`) to see SNPs, an insertion (![purple](docs/screens/swatches/insertion.svg) purple),
 deletions (`***`), split reads (![magenta](docs/screens/swatches/read-split.svg) magenta), mates on another contig (![orange](docs/screens/swatches/read-mate-elsewhere.svg) orange) and
 pairs too far apart (![blue](docs/screens/swatches/read-improper.svg) blue). Put the cursor on a magenta read and press

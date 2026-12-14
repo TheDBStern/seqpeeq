@@ -106,6 +106,19 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 
 Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlink`. `:CMD -h` gives command details.
 
+**Finding the closest tip.** `t` makes the tip under the cursor the target. The distance from it along the branches
+follows every other tip's name, and the line above the status names the closest tip. `(+2 as close)` there means two more
+tips are as close, to within the length that `c` sets. A closed clade shows the distance of its nearest tip. `t` on the
+target again stops this. For the distance between any two tips, pick both with `Space`. `?` means a branch on the way has
+no length.
+
+**Short branches.** Programs write 0.000001 or so for a branch of no length, which can look like structure that isn't
+there. Branches of 0.000005 or less are therefore drawn as none: a tip on one sits on the line of its clade (`├ seqA`),
+and the clades on them are merged into one with many branches. The line above the tree says how many were collapsed. `c`
+changes the longest branch to collapse: `0` collapses only branches of length 0, and an empty line draws every branch. In a
+tree of whole bacterial genomes one SNP can be less than 0.000005, so set it lower there. This changes only the drawing:
+edits, saved files and distances use the tree as it is in the file.
+
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
 whose ID is the tip name: the ID is the name up to the first space or tab, so tip `seqA` matches

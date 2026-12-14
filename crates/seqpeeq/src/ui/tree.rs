@@ -1011,6 +1011,19 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
         text
     }
 
+    /// A balanced tree of `n` tips, each on a branch of 0.01 and every
+    /// clade on one of 0.000001.
+    fn short_clades_text(n: usize) -> String {
+        let mut level: Vec<String> = (0..n).map(|i| format!("t{i:06}:0.01")).collect();
+        while level.len() > 1 {
+            level = level
+                .chunks(2)
+                .map(|pair| format!("({}):0.000001", pair.join(",")))
+                .collect();
+        }
+        level.remove(0) + ";"
+    }
+
     #[test]
     #[ignore = "timing; run with: cargo test --release -p seqpeeq -- --ignored frames"]
     fn frames_on_a_million_tips() {
@@ -1019,6 +1032,7 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
         for (what, text) in [
             ("random", random_tree_text(1_000_000)),
             ("caterpillar", long_caterpillar_text(1_000_000)),
+            ("short clades", short_clades_text(1_000_000)),
             (
                 "star",
                 format!(
@@ -1033,9 +1047,17 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
             let started = Instant::now();
             let doc = doc(&text);
             let opened = started.elapsed();
-            let (t, f) = (doc.tree(), doc.facts());
             let area = Rect::new(0, 0, width, height);
-            let mut view = TreeView::new(t);
+            let mut view = TreeView::new(doc.tree());
+            let started = Instant::now();
+            view.collapse(doc.get());
+            let collapsed = started.elapsed();
+            view.target = Some(doc.tree().tips()[500_000]);
+            let started = Instant::now();
+            view.measure(doc.get());
+            let measured = started.elapsed();
+            let short = view.short.clone();
+            let (t, f) = drawn(doc.get(), short.as_deref());
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             let mut frame = |view: &mut TreeView, change: &dyn Fn(&mut TreeView)| {
                 let started = Instant::now();
@@ -1075,7 +1097,7 @@ seqC:0.00003):0.000001):0.000001):0.001,seqD:0.002);";
             }
             slowest = slowest.max(deep);
             println!(
-                "{what}: open {opened:?}, first frame {first:?}, slowest frame {slowest:?}, \
+                "{what}: open {opened:?}, collapse {collapsed:?}, measure {measured:?}, first frame {first:?}, slowest frame {slowest:?}, \
                  search {searched:?}, to the deepest match {deep:?}"
             );
             assert!(slowest.as_millis() < 50, "{what}: {slowest:?}");

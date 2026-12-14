@@ -6,6 +6,18 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `t` in a tree shows every tip's distance from the one under the cursor and names the closest, with how many others are
+  as close (#37).
+- Picking two tips of a tree shows the distance between them (#37).
+- `c` in a tree sets the longest branch to draw as none (#37).
+
+### Changed
+
+- Tree branches of 0.000005 or less are drawn as none, and the clades on them as polytomies, so that near-zero branches no
+  longer look like structure (#37). Only the drawing changes, not the tree.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
