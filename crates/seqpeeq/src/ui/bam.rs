@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::bam::{Contig, Coverage, Edit, Piece, Read, Tally, grouped};
+use seqpeeq_core::bam::{Contig, Coverage, Edit, MIN_CLIP, Piece, Read, Tally, grouped};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Mode};
@@ -682,7 +682,7 @@ fn draw_coverage(
     for (col, &depth) in depths.iter().enumerate() {
         let (a, b) = view.span_of(col);
         let style = tally
-            .and_then(|t| t.strongest(a, b.min(length)))
+            .and_then(|t| t.strongest(a, b.min(length), MIN_CLIP))
             .map_or(palette::DEPTH, |signal| palette::variant(&signal));
         let bottom = area.bottom() - 1;
         for (row, c) in bars(depth, most, area.height).into_iter().enumerate() {
@@ -724,8 +724,8 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         Some(col) => {
             let (a, b) = view.span_of(col);
             let b = b.min(contig.length);
-            let strongest = tally.strongest(a, b).map(|s| s.pos);
-            let more = tally.qualifying(a, b).saturating_sub(1);
+            let strongest = tally.strongest(a, b, MIN_CLIP).map(|s| s.pos);
+            let more = tally.qualifying(a, b, MIN_CLIP).saturating_sub(1);
             (strongest.unwrap_or(a), more)
         }
         None => (view.cursor, 0),
@@ -1241,7 +1241,7 @@ mod tests {
     use ratatui::layout::Size;
     use ratatui::style::Color;
     use seqpeeq_core::bam::testing::{bam_from_sam, ref_bases};
-    use seqpeeq_core::bam::{RefSlice, Signal};
+    use seqpeeq_core::bam::{RefSlice, Signal, SignalKind};
     use seqpeeq_core::{BamCmd, Command, Session};
     use tempfile::TempDir;
 
@@ -1305,7 +1305,11 @@ mod tests {
             palette::variant(&Signal {
                 pos: 1,
                 fraction,
-                indel,
+                kind: if indel {
+                    SignalKind::Indel
+                } else {
+                    SignalKind::Snp
+                },
             })
             .fg
         };

@@ -153,14 +153,14 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                         ),
                         None => (None, Vec::new()),
                     };
-                    Loaded {
+                    Box::new(Loaded {
                         window,
                         asked_reads: reads,
                         reference,
                         with_reference: source.reference().is_some(),
                         tally,
                         edits,
-                    }
+                    })
                 });
             send(Done::Window {
                 dataset,

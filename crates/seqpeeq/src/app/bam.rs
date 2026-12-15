@@ -1565,7 +1565,7 @@ pub(crate) mod tests {
         app.handle_done(Done::Window {
             dataset: id,
             generation: generation - 1,
-            result: Ok(stale),
+            result: Ok(Box::new(stale)),
         });
         assert_eq!(app.bams[&id].loaded.as_ref().unwrap().window.count, 7);
     }

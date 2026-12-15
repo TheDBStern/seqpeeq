@@ -361,7 +361,8 @@ pub enum Done {
     Window {
         dataset: u64,
         generation: u64,
-        result: seqpeeq_core::Result<Loaded>,
+        /// Boxed: a window's reads and tally are big beside the others.
+        result: seqpeeq_core::Result<Box<Loaded>>,
     },
     /// A coverage pass so far (`finished` false), or how it ended.
     Pass {
@@ -889,7 +890,7 @@ impl App {
                 dataset,
                 generation,
                 result,
-            } => self.window_done(dataset, generation, result),
+            } => self.window_done(dataset, generation, result.map(|loaded| *loaded)),
             Done::Pass {
                 dataset,
                 contig,
