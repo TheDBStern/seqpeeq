@@ -20,6 +20,7 @@ It's for getting things done, not making figures
 - Sort MSA rows by identity to the consensus or a target sequence
 - Highlight differences with a target sequence and find shared variants of sequences in an MSA
 - Link a phylogeny to its MSA to jointly edit both and extract sequences associated with selected tips
+- Calculate patristic distances to a tip in a tree
 - Select and export regions of a BAM file in fasta, fastq, and BAM formats
 - Follow multi-mapped and split reads everywhere they align in a BAM
 - Jump to the next covered or 0-coverage region in a BAM
@@ -130,6 +131,8 @@ to it. Select its relatives, and `}` goes to the sites that set them apart (`▼
 ![The example alignment compared with one Omicron sequence, at a site that groups it with the others](docs/screens/alignment-target.svg)
 
 ![The example tree, linked to the alignment](docs/screens/tree.svg)
+
+Pressing `t` shows the distance from every tip to the highlighted one and shows the closest.
 
 **Reads against a reference.** Type `g chr1:1001` and zoom in (`+`) to see SNPs, an insertion (![purple](docs/screens/swatches/insertion.svg) purple),
 deletions (`***`), split reads (![magenta](docs/screens/swatches/read-split.svg) magenta), mates on another contig (![orange](docs/screens/swatches/read-mate-elsewhere.svg) orange) and

@@ -21,7 +21,7 @@ use crate::msa_view::{
     Axis, Cell, Colouring, MsaView, Pending, Picked, Region, Search, SelKind, Shape, Typed,
     parse_goto,
 };
-use crate::tree_view::{TreeSearch, TreeView, common_ancestor};
+use crate::tree_view::{TreeSearch, TreeView, common_ancestor, drawn};
 use crate::ui;
 use crate::ui::grid::{self, Hit};
 use crate::zoom::{self, Scale};
@@ -205,6 +205,8 @@ pub enum PromptKind {
     Search,
     /// A new name for the tip `node` of the visible tree.
     RenameTip { node: NodeId },
+    /// The longest branch to draw as none; nothing to draw every branch.
+    Collapse,
     /// The file to write the clade at `at` to.
     TreeOut { at: NodeSel },
     /// The file for that clade's sequences, or nothing.
@@ -220,6 +222,7 @@ impl PromptKind {
             PromptKind::Rename { .. } => "name: ",
             PromptKind::Search => "/",
             PromptKind::RenameTip { .. } => "name: ",
+            PromptKind::Collapse => "collapse branches up to: ",
             PromptKind::TreeOut { .. } => "tree file: ",
             PromptKind::TreeSeqs { .. } => "sequence file (Enter for none): ",
         }
@@ -1076,13 +1079,18 @@ impl App {
             if fresh {
                 let mut view = TreeView::new(doc.tree());
                 view.revision = doc.revision();
+                view.collapse(doc);
                 self.trees.insert(id, view);
             } else if let Some(view) = self.trees.get_mut(&id)
                 && view.revision != doc.revision()
             {
                 // Follow the edit before measuring: the layout reads the
                 // rows, which may hold nodes the edit removed.
-                view.repair(doc.tree(), doc.facts(), doc.revision());
+                view.collapse(doc);
+                let short = view.short.clone();
+                let (tree, facts) = drawn(doc, short.as_deref());
+                view.repair(tree, facts, doc.revision());
+                view.measure(doc);
             }
             let height = self.tree_height(id).unwrap_or(1);
             let doc = self.session.datasets().iter().find(|d| d.id == id);
@@ -1092,7 +1100,8 @@ impl App {
             };
             view.link = link;
             view.link_key = key;
-            let (tree, facts) = (doc.tree(), doc.facts());
+            let short = view.short.clone();
+            let (tree, facts) = drawn(doc, short.as_deref());
             if fresh {
                 // The cursor starts on the first row.
                 view.refit(tree, facts, height);
@@ -2100,6 +2109,7 @@ impl App {
             PromptKind::Rename { row } => self.rename(row, prompt.line.text()),
             PromptKind::Search => self.search(prompt.line.text()),
             PromptKind::RenameTip { node } => self.rename_tip(node, prompt.line.text()),
+            PromptKind::Collapse => self.collapse_up_to(prompt.line.text()),
             PromptKind::TreeOut { at } => self.tree_out(at, prompt.line.text()),
             PromptKind::TreeSeqs { at, out } => {
                 let seqs = prompt.line.text().trim();
@@ -2180,7 +2190,8 @@ impl App {
         let Some((doc, view)) = self.tree_view_mut() else {
             return;
         };
-        let (tree, facts) = (doc.tree(), doc.facts());
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc, short.as_deref());
         let page = view.height.max(1) as isize;
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => view.step(tree, facts, -1),
@@ -2194,6 +2205,11 @@ impl App {
             KeyCode::Char('-') => view.zoom_out(tree, facts),
             KeyCode::Char('z') => view.zoom_whole(tree, facts),
             KeyCode::Char('b') => view.equal = !view.equal,
+            KeyCode::Char('c') => {
+                let text = view.threshold.map(|most| most.to_string());
+                self.open_prompt(PromptKind::Collapse, &text.unwrap_or_default());
+            }
+            KeyCode::Char('t') => self.tree_target(),
             KeyCode::Char('v') => view.pick_only(view.cursor),
             KeyCode::Char(' ') => view.toggle_pick(view.cursor),
             KeyCode::Char('/') => self.open_prompt(PromptKind::Search, ""),
@@ -2367,6 +2383,65 @@ impl App {
         }));
     }
 
+    /// `t`: measure distances from the cursor's tip, or stop measuring
+    /// them from it.
+    fn tree_target(&mut self) {
+        let Some((doc, view)) = self.tree_view_mut() else {
+            return;
+        };
+        let (tree, n) = (doc.tree(), view.cursor);
+        if !tree.is_tip(n) {
+            self.status = "error: t needs a tip; this is a clade".to_string();
+            return;
+        }
+        let status = if view.target == Some(n) {
+            view.target = None;
+            "target cleared".to_string()
+        } else if !tree.has_lengths() {
+            "error: this tree has no branch lengths".to_string()
+        } else {
+            view.target = Some(n);
+            format!("target: {}", ui::tree::tip_name(tree, n))
+        };
+        view.measure(doc);
+        self.status = status;
+    }
+
+    /// The longest branch to draw as none was typed.
+    fn collapse_up_to(&mut self, text: &str) {
+        let typed = text.trim();
+        let threshold = if typed.is_empty() {
+            None
+        } else {
+            match typed.parse::<f64>() {
+                // Adding 0 makes -0 a plain 0.
+                Ok(most) if most.is_finite() && most >= 0.0 => Some(most + 0.0),
+                _ => {
+                    self.status = format!("error: '{typed}' is not a length of zero or more");
+                    return;
+                }
+            }
+        };
+        let Some((doc, view)) = self.tree_view_mut() else {
+            return;
+        };
+        view.threshold = threshold;
+        view.collapse(doc);
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc, short.as_deref());
+        view.repair(tree, facts, doc.revision());
+        view.measure(doc);
+        let hidden = short
+            .as_ref()
+            .map(|short| short.collapsed.as_ref().map_or(0, |c| c.hidden));
+        self.status = match (threshold, hidden) {
+            (None, _) => "short branches are drawn".to_string(),
+            (Some(most), None) => format!("every branch is ≤ {most}: none is collapsed"),
+            (Some(most), Some(0)) => format!("no clade is on a branch ≤ {most}"),
+            (Some(most), Some(n)) => format!("collapsed {} ≤ {most}", ui::tree::branches(n)),
+        };
+    }
+
     /// The tree file for `e` was typed: write it, or first ask for a
     /// sequence file when the tree is linked.
     fn tree_out(&mut self, at: NodeSel, out: &str) {
@@ -2396,7 +2471,8 @@ impl App {
         let Some((doc, view)) = self.tree_view_mut() else {
             return;
         };
-        let (tree, facts) = (doc.tree(), doc.facts());
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc, short.as_deref());
         let again = match (pattern, &view.search) {
             (Some(pattern), _) => Some(pattern.to_string()),
             (None, Some(search)) if search.revision != doc.revision() => {
@@ -2449,7 +2525,8 @@ impl App {
         let Some((doc, view)) = self.tree_view_mut() else {
             return;
         };
-        let (tree, facts) = (doc.tree(), doc.facts());
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc, short.as_deref());
         let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
         let button = match mouse.kind {
             MouseEventKind::ScrollUp => return view.step(tree, facts, -ROWS),
@@ -5692,8 +5769,10 @@ mod tests {
     /// Put the cursor on `n` and refit, as moving there would.
     fn put_cursor_on(app: &mut App, n: NodeId) {
         let (doc, view) = app.tree_view_mut().unwrap();
+        let short = view.short.clone();
+        let (tree, facts) = drawn(doc, short.as_deref());
         view.cursor = n;
-        view.refit(doc.tree(), doc.facts(), view.height);
+        view.refit(tree, facts, view.height);
     }
 
     fn put_cursor(app: &mut App, name: &str) {
@@ -5802,6 +5881,365 @@ mod tests {
         assert_eq!(last(&app), "undo");
         type_str(&mut app, "U");
         assert_eq!(last(&app), "redo");
+    }
+
+    /// How many internal nodes the tree's view hides.
+    fn hidden(app: &App) -> usize {
+        tree_view(app)
+            .short
+            .as_ref()
+            .and_then(|short| short.collapsed.as_ref())
+            .map_or(0, |collapsed| collapsed.hidden)
+    }
+
+    /// `c`, `text` in place of what the line holds, and Enter.
+    fn set_threshold(app: &mut App, text: &str) {
+        type_str(app, "c");
+        clear_prompt_and_type(app, text);
+        enter(app);
+    }
+
+    const SHORTS: &str = "((A:1,B:1):0.01,(C:1,D:1):0.000001,E:1);";
+
+    #[test]
+    fn c_changes_the_collapse_threshold() {
+        let (mut app, _dir) = with_tree(SHORTS);
+        let logged = app.session.history().len();
+        assert_eq!(hidden(&app), 1);
+        type_str(&mut app, "c");
+        assert_eq!(prompt_text(&app), "collapse branches up to: 0.000005");
+        app.handle_event(&press(KeyCode::Esc));
+        assert_eq!(hidden(&app), 1, "Esc changes nothing");
+        set_threshold(&mut app, "0.01");
+        assert_eq!(
+            (hidden(&app), app.status.as_str()),
+            (2, "collapsed 2 branches ≤ 0.01")
+        );
+        assert_eq!(rows_of(&app), ["A", "B", "C", "D", "E"]);
+        set_threshold(&mut app, "0");
+        assert_eq!(
+            (hidden(&app), app.status.as_str()),
+            (0, "no clade is on a branch ≤ 0")
+        );
+        set_threshold(&mut app, "5");
+        assert_eq!(
+            (hidden(&app), app.status.as_str()),
+            (0, "every branch is ≤ 5: none is collapsed")
+        );
+        set_threshold(&mut app, "");
+        assert!(tree_view(&app).short.is_none());
+        assert_eq!(app.status, "short branches are drawn");
+        type_str(&mut app, "c");
+        assert_eq!(prompt_text(&app), "collapse branches up to: ");
+        type_str(&mut app, "1e-5");
+        enter(&mut app);
+        assert_eq!(app.status, "collapsed 1 branch ≤ 0.00001");
+        assert_eq!(app.session.history().len(), logged, "nothing is logged");
+        assert!(!tree_doc(&app).is_modified());
+    }
+
+    #[test]
+    fn a_bad_threshold_is_refused() {
+        let (mut app, _dir) = with_tree(SHORTS);
+        for text in ["inf", "nan", "-1", "x"] {
+            set_threshold(&mut app, text);
+            assert_eq!(
+                app.status,
+                format!("error: '{text}' is not a length of zero or more")
+            );
+            assert_eq!(tree_view(&app).threshold, Some(0.000005));
+            assert_eq!(hidden(&app), 1);
+        }
+    }
+
+    #[test]
+    fn a_hidden_cursor_moves_up() {
+        let (mut app, _dir) = with_tree(SHORTS);
+        let (ab, c) = (parent_of(&app, "A"), tip_of(&app, "C"));
+        put_cursor(&mut app, "C");
+        type_str(&mut app, " ");
+        put_cursor_on(&mut app, ab);
+        type_str(&mut app, " +");
+        let view = tree_view(&app);
+        assert_eq!((view.cursor, view.zoom), (ab, ab));
+        assert_eq!(view.picked, [c, ab]);
+        set_threshold(&mut app, "0.01");
+        let (view, root) = (tree_view(&app), root_of(&app));
+        assert_eq!((view.cursor, view.zoom, view.shown), (root, root, root));
+        assert_eq!(view.picked, [c], "a pick on a hidden node is dropped");
+    }
+
+    const FAR: &str = "((A:1,B:2):3,(C:4,D:5):6);";
+
+    /// Put the cursor on the tip `name` and press `t`.
+    fn aim(app: &mut App, name: &str) {
+        put_cursor(app, name);
+        type_str(app, "t");
+    }
+
+    #[test]
+    fn t_sets_moves_and_clears_the_target() {
+        let (mut app, _dir) = with_tree(FAR);
+        let logged = app.session.history().len();
+        aim(&mut app, "A");
+        assert_eq!(app.status, "target: A");
+        aim(&mut app, "B");
+        assert_eq!(app.status, "target: B");
+        assert_eq!(tree_view(&app).target, Some(tip_of(&app, "B")));
+        type_str(&mut app, "t");
+        assert_eq!(app.status, "target cleared");
+        assert!(tree_view(&app).distances.is_none());
+        assert_eq!(ui::info_text(&app).1, "");
+        assert_eq!(app.session.history().len(), logged, "nothing is logged");
+        assert!(!tree_doc(&app).is_modified());
+    }
+
+    #[test]
+    fn t_needs_a_tip_and_lengths() {
+        let (mut app, _dir) = with_tree(FAR);
+        aim(&mut app, "A");
+        let ab = parent_of(&app, "A");
+        put_cursor_on(&mut app, ab);
+        type_str(&mut app, "t");
+        assert_eq!(app.status, "error: t needs a tip; this is a clade");
+        assert_eq!(tree_view(&app).target, Some(tip_of(&app, "A")));
+        let (mut app, _dir) = with_tree(T6);
+        aim(&mut app, "A");
+        assert_eq!(app.status, "error: this tree has no branch lengths");
+        assert_eq!(tree_view(&app).target, None);
+    }
+
+    #[test]
+    fn the_information_row_names_the_closest() {
+        let (mut app, _dir) = with_tree(FAR);
+        aim(&mut app, "A");
+        let (left, right) = ui::info_text(&app);
+        assert_eq!(
+            (left.as_str(), right.as_str()),
+            ("A · length 1", "target A · closest: B 3")
+        );
+        put_cursor(&mut app, "B");
+        assert_eq!(ui::info_text(&app).0, "B · 3 from target · length 2");
+        let (mut app, _dir) = with_tree("(T:0,A:0.000003,B:0.000002,C:0.000006,D:0.1);");
+        aim(&mut app, "T");
+        assert_eq!(
+            ui::info_text(&app).1,
+            "target T · closest: B 0.000002 (+2 as close)"
+        );
+        set_threshold(&mut app, "0");
+        assert_eq!(ui::info_text(&app).1, "target T · closest: B 0.000002");
+        let (mut app, _dir) = with_tree("(:1,:2,C:9);");
+        put_cursor_row(&mut app, 0);
+        type_str(&mut app, "t");
+        assert_eq!(app.status, "target: (unnamed)");
+        assert_eq!(
+            ui::info_text(&app).1,
+            "target (unnamed) · closest: (unnamed) 3"
+        );
+        let (mut app, _dir) = with_tree("((A:1,B):3,C);");
+        aim(&mut app, "A");
+        assert_eq!(ui::info_text(&app).1, "target A", "no distance is known");
+        put_cursor(&mut app, "B");
+        assert_eq!(ui::info_text(&app).0, "B · ? from target");
+    }
+
+    #[test]
+    fn two_picked_tips_say_how_far_apart_they_are() {
+        let (mut app, _dir) = with_tree(FAR);
+        for name in ["A", "D"] {
+            put_cursor(&mut app, name);
+            type_str(&mut app, " ");
+        }
+        assert_eq!(ui::info_text(&app).1, "selected: 2 tips · 15 apart");
+        aim(&mut app, "A");
+        assert_eq!(
+            ui::info_text(&app).1,
+            "target A · closest: B 3 · selected: 2 tips · 15 apart"
+        );
+        type_str(&mut app, "t");
+        put_cursor(&mut app, "B");
+        type_str(&mut app, " ");
+        assert_eq!(ui::info_text(&app).1, "selected: 3 tips");
+        app.handle_event(&press(KeyCode::Esc));
+        let ab = parent_of(&app, "A");
+        put_cursor_on(&mut app, ab);
+        type_str(&mut app, " ");
+        put_cursor(&mut app, "C");
+        type_str(&mut app, " ");
+        assert_eq!(ui::info_text(&app).1, "selected: 3 tips", "one is a clade");
+    }
+
+    #[test]
+    fn one_pick_and_the_cursor_say_their_distance() {
+        let (mut app, _dir) = with_tree(FAR);
+        put_cursor(&mut app, "A");
+        type_str(&mut app, " ");
+        assert_eq!(ui::info_text(&app).1, "selected: 1 tip", "the cursor's own");
+        put_cursor(&mut app, "C");
+        assert_eq!(ui::info_text(&app).1, "selected: 1 tip · 14 from cursor");
+        let cd = parent_of(&app, "C");
+        put_cursor_on(&mut app, cd);
+        assert_eq!(ui::info_text(&app).1, "selected: 1 tip");
+        let (mut app, _dir) = with_tree("((A:1,B):3,C);");
+        put_cursor(&mut app, "A");
+        type_str(&mut app, " ");
+        put_cursor(&mut app, "B");
+        assert_eq!(ui::info_text(&app).1, "selected: 1 tip · ? from cursor");
+    }
+
+    #[test]
+    fn a_pruned_target_leaves_the_picks_their_distance() {
+        let (mut app, _dir) = with_tree(FAR);
+        aim(&mut app, "A");
+        run_typed(&mut app, "tree prune --tip A");
+        put_cursor(&mut app, "C");
+        type_str(&mut app, " ");
+        put_cursor(&mut app, "D");
+        assert_eq!(
+            ui::info_text(&app).1,
+            "selected: 1 tip · 9 from cursor · unsaved"
+        );
+    }
+
+    #[test]
+    fn distances_follow_edits() {
+        let (mut app, _dir) = with_tree(FAR);
+        let right = |app: &App| ui::info_text(app).1.replace(" · unsaved", "");
+        aim(&mut app, "A");
+        assert_eq!(right(&app), "target A · closest: B 3");
+        run_typed(&mut app, "tree prune --tip B");
+        assert_eq!(right(&app), "target A · closest: C 14");
+        type_str(&mut app, "u");
+        run_typed(&mut app, "tree prune --tip A");
+        assert!(tree_view(&app).distances.is_none());
+        assert_eq!(right(&app), "unsaved", "the target is gone");
+        type_str(&mut app, "u");
+        assert_eq!(right(&app), "target A · closest: B 3");
+        run_typed(&mut app, "tree reroot --tip C");
+        assert_eq!(right(&app), "target A · closest: B 3");
+        run_typed(&mut app, "tree rename --tip B --to X");
+        assert_eq!(right(&app), "target A · closest: X 3");
+    }
+
+    #[test]
+    fn the_information_row_keeps_its_numbers_at_80_columns() {
+        let name = |letter: &str| letter.repeat(40);
+        let (mut app, _dir) = with_tree(&format!(
+            "({}:0,{}:0.000002,B:0.000003,C:0.000003,D:1);",
+            name("t"),
+            name("a")
+        ));
+        aim(&mut app, &name("t"));
+        let screen = render_rows(&app, 80, 24);
+        let row = screen.iter().find(|row| row.contains("closest:")).unwrap();
+        assert!(row.contains("… 0.000002 (+2 as close)"), "{row}");
+        assert!(row.contains("target ttt"), "{row}");
+    }
+
+    /// The information row at `width` columns.
+    fn information_row(app: &mut App, width: u16) -> String {
+        app.status.clear();
+        app.resize(Size::new(width, 24));
+        let screen = render_rows(app, width, 24);
+        screen[22].clone()
+    }
+
+    #[test]
+    fn the_information_row_never_cuts_a_number() {
+        for long in [1, 4, 18, 40] {
+            let name = |letter: &str| letter.repeat(long);
+            let (t, a, b, c) = (name("t"), name("a"), name("b"), name("c"));
+            let (mut app, _dir) = with_tree(&format!(
+                "({t}:0.00001,{a}:0.00002,{b}:0.00002,({c}:0.00213,z:0.5):0.1,y:0.00002);"
+            ));
+            let whole = [
+                "0.00001", "0.00002", "0.00003", "0.00213", "0.102", "1", "2", "(+2",
+            ];
+            let check = |app: &mut App, what: &str| {
+                for width in 1..=130 {
+                    let row = information_row(app, width);
+                    for word in row.split_whitespace() {
+                        if word.starts_with(['0', '1', '2', '3', '4', '5', '.', '(']) {
+                            assert!(whole.contains(&word), "{what}, {width}: {row}");
+                        }
+                    }
+                    assert_eq!(
+                        row.contains("closest:"),
+                        row.contains(" 0.00003 (+2 as close)"),
+                        "the closest is never named without its ties: {width}: {row}"
+                    );
+                }
+            };
+            check(&mut app, "no target");
+            aim(&mut app, &t);
+            check(&mut app, "a target");
+            put_cursor(&mut app, &c);
+            check(&mut app, "the cursor elsewhere");
+            run_typed(&mut app, "tree ladderize");
+            type_str(&mut app, "v");
+            check(&mut app, "one pick, unsaved");
+            assert!(information_row(&mut app, 80).contains("closest:"));
+            put_cursor(&mut app, &t);
+            type_str(&mut app, " ");
+            check(&mut app, "two picks, unsaved");
+            let row = information_row(&mut app, 80);
+            assert!(row.contains("selected: 2 tips · 0.102 apart"), "{row}");
+        }
+    }
+
+    #[test]
+    fn an_undo_that_hides_the_cursor_moves_it_up() {
+        // Without C, the branches above A and B are joined into one of 1.
+        let (mut app, _dir) = with_tree("(((A:1,B:1):0.000003,C:1):1,D:1,E:1);");
+        let abc = parent_of(&app, "C");
+        let ab = parent_of(&app, "A");
+        put_cursor(&mut app, "C");
+        type_str(&mut app, "d");
+        assert_eq!(last(&app), "tree prune --tip C");
+        put_cursor_on(&mut app, ab);
+        type_str(&mut app, "u");
+        assert_eq!(hidden(&app), 1);
+        assert_eq!(tree_view(&app).cursor, abc);
+    }
+
+    #[test]
+    fn edits_with_nodes_hidden_act_on_the_real_tree() {
+        let (mut app, dir) = with_tree("(((A:1,B:1):0,C:1):1,(D:1,E:1):1);");
+        assert_eq!(hidden(&app), 1);
+        select_node(&mut app, "A", "C");
+        type_str(&mut app, "d");
+        assert_eq!(last(&app), "tree prune --mrca A --mrca C");
+        type_str(&mut app, "u");
+        let (_, doc, view) = app.tree().unwrap();
+        assert!(view.drawn(doc).1.contains(view.cursor));
+        select_node(&mut app, "A", "C");
+        type_str(&mut app, "e");
+        let out = dir.path().join("clade.nwk");
+        type_str(&mut app, &out.display().to_string());
+        enter(&mut app);
+        let clade = fs::read_to_string(out).unwrap();
+        assert!(clade.starts_with("((A:1,B:1):0,C:1)"), "{clade}");
+        type_str(&mut app, "o");
+        assert_eq!(last(&app), "tree reroot --mrca A --mrca C");
+        let saved = saved_newick(&mut app, &dir);
+        assert!(saved.contains("(A:1,B:1):0"), "{saved}");
+    }
+
+    #[test]
+    fn searching_and_clicking_work_with_nodes_hidden() {
+        let (mut app, _dir) = with_tree("((A:1,(B:1,(C:1,D:1):0):0):1,E:1);");
+        assert_eq!(rows_of(&app), ["A", "B", "", "C", "D", "E"]);
+        search_for(&mut app, "^D$");
+        assert_eq!(tree_view(&app).cursor, tip_of(&app, "D"));
+        type_str(&mut app, "h");
+        assert_eq!(tree_view(&app).cursor, parent_of(&app, "A"));
+        click_node(&mut app, "B", NONE, LEFT);
+        click_node(&mut app, "C", KeyModifiers::SHIFT, LEFT);
+        assert_eq!(
+            tree_view(&app).picked,
+            [parent_of(&app, "A")],
+            "widened to the clade as drawn"
+        );
     }
 
     #[test]

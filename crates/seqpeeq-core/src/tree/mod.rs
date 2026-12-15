@@ -1,18 +1,22 @@
 //! Phylogenetic trees: the model, Newick reading and writing, and edits.
 
 mod cols;
+mod distance;
 pub(crate) mod edit;
 mod facts;
 pub(crate) mod newick;
 pub(crate) mod reroot;
+mod short;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cols::Cols;
+pub use distance::{Distances, length_text};
 pub use facts::TreeFacts;
 pub use newick::Parsed;
+pub use short::Collapsed;
 
 use crate::Result;
 use crate::command::tree::{NodeSel, TreeCmd};

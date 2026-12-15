@@ -1,0 +1,14 @@
+---
+source: crates/seqpeeq/src/ui/tree.rs
+expression: "draw_short(NEAR, 50, 10)"
+---
+ t.nwk · 5 tips · 2 branches ≤ 0.000005 collapsed
+                      ┌ seqA
+                      ├ target
+ ┌────────────────────┤
+─┤                    ├ seqB
+ │                    └─ seqC
+ └───────────────────────────────────────── seqD
+
+
+ ├─────────┤ 0.0005

@@ -528,20 +528,22 @@ pub fn info_text(app: &App) -> (String, String) {
                 parts.push(format!("support {support}"));
             }
         }
+        if let Some(distances) = &view.distances
+            && tree.is_tip(n)
+            && view.target != Some(n)
+        {
+            let distance = tree::distance_text(distances.nearest(n));
+            parts.push(format!("{distance} from target"));
+        }
         if let Some(length) = tree.length(n) {
             parts.push(format!("length {length}"));
         }
         left = parts.join(" · ");
-        match view.picked[..] {
-            [] => {}
-            [one] => right.push(format!("selected: {}", tips(facts.tips(one)))),
-            _ => {
-                let count = view.picked_tips(tree).len() as u32;
-                right.push(format!("selected: {}", tips(count)));
-            }
-        }
-        if doc.is_modified() {
-            right.push("unsaved".to_string());
+        // A column is left between the two halves.
+        let room = (app.screen.width as usize).saturating_sub(1);
+        let text = tree::right_text(doc, view, std::mem::take(&mut right), room);
+        if !text.is_empty() {
+            right.push(text);
         }
     }
     match app.mode {
@@ -597,7 +599,17 @@ fn shade_key(shades: seqpeeq_core::Shades) -> Vec<Span<'static>> {
 }
 
 fn draw_info(frame: &mut Frame, app: &App, area: Rect) {
-    let (left, right) = info_text(app);
+    let (mut left, right) = info_text(app);
+    if app.tree().is_some() {
+        // Part of a distance or a length reads as another one, so the left
+        // half gives way to the right by whole parts.
+        let taken = if right.is_empty() {
+            0
+        } else {
+            right.width() + 1
+        };
+        left = tree::whole_parts(&left, (area.width as usize).saturating_sub(taken));
+    }
     frame.render_widget(Paragraph::new(left), area);
     if right.is_empty() {
         return;
@@ -751,6 +763,8 @@ const HELP_TREE: &[HelpRow] = &[
     ("Enter", "open, close"),
     ("+ - z", "zoom"),
     ("b", "branch lengths"),
+    ("c", "collapse branches"),
+    ("t", "distances to this tip"),
     ("/", "find"),
     ("n N", "next, previous"),
     ("v", "select"),

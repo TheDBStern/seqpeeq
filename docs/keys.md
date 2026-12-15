@@ -70,7 +70,7 @@ sequence when rows move.
     there is little to grade: the cells are few or rare, as in near-identical genomes, or differ by much the same amount.
 
 A column still counts as a grouping site when a few other sequences share the base: up to 1 in 10 of them, and always
-one. The status line names them. `N`s, ambiguity codes and gaps at the ends of a sequence say nothing either way. Gaps
+one. The names are printed to the status line. `N`s, ambiguity codes and gaps at the ends of a sequence say nothing either way. Gaps
 inside a sequence count only towards shared deletions and insertions, not as differences. When sorting, sequences that
 cover less than half of the target go last. Proteins work the same way, by residue: `X` says nothing, and a stop (`*`)
 counts like any other residue, colored ![red](screens/swatches/stop.svg) red where the target has none.
@@ -85,6 +85,8 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 | `Enter` | open, close |
 | `+ - z` | zoom |
 | `b` | branch lengths |
+| `c` | collapse branches |
+| `t` | distances to this tip |
 | `/` | find |
 | `n N` | next, previous |
 | `v` | select |
@@ -103,6 +105,8 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 | `:tree link` | Tab completes MSA name |
 
 Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlink`. `:CMD -h` gives command details.
+
+`c` sets the branch-length threshold for collapsing branches: `0` collapses only branches of length 0, and an empty line draws every branch.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
