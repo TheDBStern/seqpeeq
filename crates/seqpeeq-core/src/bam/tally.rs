@@ -431,8 +431,9 @@ impl Tally {
     /// Note `read`'s clips that fall in the stretch, each standing for
     /// `weight` reads. A read with neither an aligned base nor a deletion
     /// has no place for them, and one without SEQ adds nothing to depth,
-    /// so neither adds a clip. One clipped at both ends of a single base
-    /// counts once there, with its longer clip.
+    /// so neither adds a clip. A clip counts at the read's first (or last)
+    /// base or deletion, past any skip beside it. One clipped at both ends
+    /// of a single base counts once there, with its longer clip.
     fn note_clips(&mut self, read: &Read, weight: f32) {
         let placed = read
             .cigar
@@ -443,15 +444,28 @@ impl Tally {
         }
         let (lead, trail) = read.clip_lengths();
         let len = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+        // Skips between a clip and the read's first (or last) base or
+        // deletion: the clip counts past them, where the read has depth.
+        let skipped = |ops: &mut dyn Iterator<Item = &(char, u32)>| -> u64 {
+            ops.skip_while(|(op, _)| matches!(op, 'S' | 'H'))
+                .take_while(|(op, _)| !matches!(op, 'M' | '=' | 'X' | 'D'))
+                .filter(|(op, _)| *op == 'N')
+                .map(|&(_, n)| u64::from(n))
+                .sum()
+        };
+        let first = read.start + skipped(&mut read.cigar.iter());
+        let last = read
+            .end
+            .saturating_sub(skipped(&mut read.cigar.iter().rev()));
         let mut ends = Vec::with_capacity(2);
-        if read.start == read.end && lead > 0 && trail > 0 {
-            ends.push((read.start, lead.max(trail)));
+        if first == last && lead > 0 && trail > 0 {
+            ends.push((first, lead.max(trail)));
         } else {
             if lead > 0 {
-                ends.push((read.start, lead));
+                ends.push((first, lead));
             }
             if trail > 0 {
-                ends.push((read.end, trail));
+                ends.push((last, trail));
             }
         }
         for (pos, n) in ends {
@@ -529,14 +543,21 @@ impl Tally {
     /// with the most (estimated) reads among those with [`MIN_READS`]
     /// reads counted, as a share of the (estimated) depth. On a tie an
     /// indel wins, then a clip, then a SNP.
-    fn signal(&self, pos: u64, min_clip: u32) -> Option<Signal> {
-        let (c, e) = (self.counts(pos)?, self.estimate(pos)?);
+    /// `clipped` is [`Tally::clipped`] at `pos`, found by the caller.
+    fn signal(&self, pos: u64, clipped: (u32, f64)) -> Option<Signal> {
+        let c = self.counts(pos)?;
+        // Most positions have no departure with enough reads: done.
+        let snp = c.alt().into_iter().max().unwrap_or(0);
+        if snp.max(c.deleted).max(c.inserted).max(clipped.0) < MIN_READS {
+            return None;
+        }
+        let e = self.estimate(pos)?;
         let depth = e.depth();
         if depth <= 0.0 {
             return None;
         }
         let (alt, estimated) = (c.alt(), e.alt());
-        let (clips, clips_estimated) = self.clipped(pos, min_clip);
+        let (clips, clips_estimated) = clipped;
         let candidates = [
             (c.deleted, e.deleted, SignalKind::Indel),
             (c.inserted, e.inserted, SignalKind::Indel),
@@ -569,8 +590,7 @@ impl Tally {
     /// The strongest qualifying signal in `a..=b`, counting clips of at
     /// least `min_clip` bases, the first on a tie.
     pub fn strongest(&self, a: u64, b: u64, min_clip: u32) -> Option<Signal> {
-        self.within(a, b)?
-            .filter_map(|pos| self.signal(pos, min_clip))
+        self.signals(a, b, min_clip)
             .fold(None, |best: Option<Signal>, s| match best {
                 Some(best) if best.fraction >= s.fraction => Some(best),
                 _ => Some(s),
@@ -580,10 +600,31 @@ impl Tally {
     /// How many positions in `a..=b` have a qualifying signal, counting
     /// clips of at least `min_clip` bases.
     pub fn qualifying(&self, a: u64, b: u64, min_clip: u32) -> usize {
-        self.within(a, b).map_or(0, |range| {
-            range
-                .filter(|&pos| self.signal(pos, min_clip).is_some())
-                .count()
+        self.signals(a, b, min_clip).count()
+    }
+
+    /// The qualifying signals in `a..=b`, in order, counting clips of at
+    /// least `min_clip` bases: the clips there are walked once, alongside.
+    fn signals(&self, a: u64, b: u64, min_clip: u32) -> impl Iterator<Item = Signal> + '_ {
+        let range = self.within(a, b);
+        let clips = match &range {
+            Some(range) => {
+                let from = self.clips.partition_point(|c| c.pos < *range.start());
+                let to = self.clips.partition_point(|c| c.pos <= *range.end());
+                &self.clips[from..to]
+            }
+            None => &[][..],
+        };
+        let mut k = 0;
+        range.into_iter().flatten().filter_map(move |pos| {
+            let mut here = (0, 0.0);
+            while let Some(clip) = clips.get(k).filter(|c| c.pos <= pos) {
+                if clip.pos == pos && clip.len >= min_clip {
+                    here = (here.0 + 1, here.1 + f64::from(clip.weight));
+                }
+                k += 1;
+            }
+            self.signal(pos, here)
         })
     }
 
@@ -885,6 +926,26 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_beside_a_skip_counts_at_the_reads_first_or_last_base() {
+        let a = |n: u32| "A".repeat(n as usize);
+        // Clipped, then a skip of 5 before bases 6-25.
+        let lead = read(1, &[('S', 15), ('N', 5), ('M', 20)], &a(35), None);
+        // Bases 1-20, a skip of 50, then clipped.
+        let trail = read(1, &[('M', 20), ('N', 50), ('S', 15)], &a(35), None);
+        let rs = reads(5, |i| match i {
+            0..3 => lead.clone(),
+            _ => trail.clone(),
+        });
+        let t = Tally::of(&rs, Some(REF), 1, 100).unwrap();
+        assert_eq!(t.clipped(1, MIN_CLIP), (0, 0.0), "the skip has no depth");
+        assert_eq!(t.clipped(70, MIN_CLIP), (0, 0.0), "the skip has no depth");
+        assert_eq!(t.clipped(6, MIN_CLIP), (3, 3.0));
+        assert_eq!(t.clipped(20, MIN_CLIP), (2, 2.0));
+        let s = t.strongest(1, 100, MIN_CLIP).unwrap();
+        assert!(s.fraction <= 1.0, "{s:?}");
+    }
+
+    #[test]
     fn uncounted_reads_and_clips_outside_the_stretch_add_nothing() {
         let mut dup = clipped(1, 0, 20, 15);
         dup.flags = 0x400;
@@ -1169,6 +1230,31 @@ mod tests {
         assert_eq!(t.summary(1, far), t.summary(1, 10));
         assert_eq!(t.strongest(far, far + 10, MIN_CLIP), None);
         assert!(timer.elapsed().as_millis() < 100, "{:?}", timer.elapsed());
+    }
+
+    #[test]
+    #[ignore = "timing; run with --release"]
+    fn colouring_a_clipped_window_is_quick() {
+        // At the reads limit, every read clipped by 20 at both ends, swept
+        // a column at a time as the coverage row is drawn.
+        let len = 200_000u64;
+        let rs: Vec<Read> = (0..100_000u64)
+            .map(|i| clipped(1 + (i * 7919) % (len - 150), 20, 150, 20))
+            .collect();
+        let bases = vec![b'A'; len as usize];
+        let reference = Some(RefSlice {
+            start: 1,
+            bases: &bases,
+        });
+        let t = Tally::of(&rs, reference, 1, len).unwrap();
+        let per_col = 1000;
+        let timer = std::time::Instant::now();
+        let found = (0..len / per_col)
+            .filter_map(|c| t.strongest(1 + c * per_col, (c + 1) * per_col, MIN_CLIP))
+            .count();
+        let took = timer.elapsed();
+        eprintln!("sweep {took:?}, {found} columns coloured");
+        assert!(took.as_millis() < 4, "sweep took {took:?}");
     }
 
     #[test]
