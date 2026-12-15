@@ -158,6 +158,8 @@ according to the highest-frequency non-reference variant in it:
 | ![red](docs/screens/swatches/snp-90.svg) red | SNP in 90% or more |
 | ![light purple](docs/screens/swatches/indel-15.svg) light purple | insertion or deletion in 15–65% of reads |
 | ![purple](docs/screens/swatches/indel-65.svg) purple | insertion or deletion in 65% or more |
+| ![light green](docs/screens/swatches/clip-15.svg) light green | clipped in 15–65% of reads |
+| ![green](docs/screens/swatches/clip-65.svg) green | clipped in 65% or more |
 
 Read ticks show mismatches against the reference: ![tan](docs/screens/swatches/tick-1.svg) one mismatch, ![darker tan](docs/screens/swatches/tick-2.svg) 2–4,
 ![brown](docs/screens/swatches/tick-5.svg) 5 or more, ![purple](docs/screens/swatches/tick-indel.svg) an insertion or deletion.
