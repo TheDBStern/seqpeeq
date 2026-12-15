@@ -4,10 +4,10 @@
 <rect x="277.2" y="17" width="16.8" height="17" fill="#444444"/>
 <rect x="184.8" y="34" width="8.4" height="17" fill="#585858"/>
 <text x="0" y="13" textLength="84" fill="#1e1e1e" font-weight="bold" xml:space="preserve"> reads.bam</text>
-<text x="0" y="30" textLength="235.2" fill="#d4d4d4" xml:space="preserve">chr1  20,000 bp  2,575 reads</text>
+<text x="0" y="30" textLength="235.2" fill="#d4d4d4" xml:space="preserve">chr1  20,000 bp  2,517 reads</text>
 <text x="252" y="30" textLength="25.2" fill="#5f87d7" xml:space="preserve">▄▇▇</text>
 <text x="277.2" y="30" textLength="16.8" fill="#5f87d7" xml:space="preserve">█▆</text>
-<text x="294" y="30" textLength="546" fill="#5f87d7" xml:space="preserve">▆▆▆▅▆▅▇▆▆▆▇▆▅▆▇▇▇▆▇▇▆▆▇▆▆▆▆▆▇▆▇▇▆▇▆▅▄  ▃▆█▇▇▆▇▇▇▆▆▅▅▇▇▇▇▇▆▆▇▇▆▇▆▂</text>
+<text x="294" y="30" textLength="546" fill="#5f87d7" xml:space="preserve">▆▆▆▅▆▅▇▆▆▄▆▆▅▆▇▇▇▆▇▇▆▆▇▆▆▆▆▆▇▆▇▇▆▇▆▅▄  ▃▆█▇▇▆▇▇▃▃▆▅▅▇▇▇▇▇▆▆▇▇▆▇▆▂</text>
 <text x="0" y="47" textLength="184.8" fill="#d4d4d4" xml:space="preserve">1001     1020      104</text>
 <text x="184.8" y="47" textLength="8.4" fill="#eeeeee" xml:space="preserve">0</text>
 <text x="193.2" y="47" textLength="588" fill="#d4d4d4" xml:space="preserve">      1060      1080      1100      1120      1140      1160      1180</text>
