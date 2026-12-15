@@ -682,7 +682,7 @@ fn draw_coverage(
     for (col, &depth) in depths.iter().enumerate() {
         let (a, b) = view.span_of(col);
         let style = tally
-            .and_then(|t| t.strongest(a, b.min(length), MIN_CLIP))
+            .and_then(|t| t.strongest(a, b.min(length), view.min_clip))
             .map_or(palette::DEPTH, |signal| palette::variant(&signal));
         let bottom = area.bottom() - 1;
         for (row, c) in bars(depth, most, area.height).into_iter().enumerate() {
@@ -724,8 +724,8 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         Some(col) => {
             let (a, b) = view.span_of(col);
             let b = b.min(contig.length);
-            let strongest = tally.strongest(a, b, MIN_CLIP).map(|s| s.pos);
-            let more = tally.qualifying(a, b, MIN_CLIP).saturating_sub(1);
+            let strongest = tally.strongest(a, b, view.min_clip).map(|s| s.pos);
+            let more = tally.qualifying(a, b, view.min_clip).saturating_sub(1);
             (strongest.unwrap_or(a), more)
         }
         None => (view.cursor, 0),
@@ -735,6 +735,7 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         return format!("{here}  no reads here");
     };
     let depth = e.depth();
+    let clipped = tally.clipped(pos, view.min_clip).1;
     // From a sample, estimates of every read: rounded, grouped, marked.
     let n = |n: f64| {
         if tally.is_estimate() && n > 0.0 {
@@ -777,12 +778,14 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         String::new()
     };
     format!(
-        "{here}  ref {reference}   {} · del {}{} · ins {}{} · depth {}{more}",
+        "{here}  ref {reference}   {} · del {}{} · ins {}{} · clip {}{} · depth {}{more}",
         alleles.join(" · "),
         n(e.deleted),
         pct(e.deleted),
         n(e.inserted),
         pct(e.inserted),
+        n(clipped),
+        pct(clipped),
         n(depth),
     )
 }
@@ -981,6 +984,14 @@ pub fn variant_summary_text(view: &BamView, length: u64) -> Option<String> {
         summary.mismatch_rate * 100.0,
         summary.indels_per_kb
     ))
+}
+
+/// The shortest clip counted, for the status line: `clips ≥ 25 bp`, while
+/// the reads in view are tallied and `C` has set another than the
+/// default, which would only crowd out what follows.
+pub fn clip_text(view: &BamView, length: u64) -> Option<String> {
+    tally_of(view, length)?;
+    (view.min_clip != MIN_CLIP).then(|| format!("clips ≥ {} bp", view.min_clip))
 }
 
 /// The mean depth under each column in view: from the window when it was
@@ -1320,6 +1331,16 @@ mod tests {
         assert_eq!((fg(0.9, false), fg(1.0, false)), (c(160), c(160)));
         assert_eq!(fg(0.15, true), c(183));
         assert_eq!(fg(0.65, true), c(129));
+        let clip = |fraction: f32| {
+            palette::variant(&Signal {
+                pos: 1,
+                fraction,
+                kind: SignalKind::Clip,
+            })
+            .fg
+        };
+        assert_eq!((clip(0.15), clip(0.649)), (c(114), c(114)));
+        assert_eq!((clip(0.65), clip(1.0)), (c(34), c(34)));
     }
 
     #[test]
@@ -1490,10 +1511,79 @@ mod tests {
         zoomed_at(&mut app, 1, 10);
         assert_eq!(
             readout_at(&mut app, 11),
-            "c:20  ref A   C 29 (97%) · A 1 · del 0 · ins 0 · depth 30"
+            "c:20  ref A   C 29 (97%) · A 1 · del 0 · ins 0 · clip 0 · depth 30"
         );
         let screen = rows(&render(&app, 80, 14));
         assert!(screen[11].starts_with("c:20  ref A"), "{screen:#?}");
+    }
+
+    /// 30 reads of `A` from 1, the first `clipped` aligned over 1-20 and
+    /// soft-clipped by 30 after, the rest aligned over 1-50.
+    fn clip_app(clipped: usize) -> (App, TempDir) {
+        let mut sam = HEAD.to_string();
+        let seq = "A".repeat(50);
+        for i in 0..30 {
+            let (cigar, md) = if i < clipped {
+                ("20M30S", "20")
+            } else {
+                ("50M", "50")
+            };
+            sam.push_str(&format!(
+                "k{i}\t0\tc\t1\t60\t{cigar}\t*\t0\t0\t{seq}\t*\tMD:Z:{md}\n"
+            ));
+        }
+        with_sam(&sam)
+    }
+
+    #[test]
+    fn readout_counts_clipped_reads() {
+        let (mut app, _dir) = clip_app(10);
+        zoomed_at(&mut app, 1, 1);
+        assert_eq!(
+            readout_at(&mut app, 20),
+            "c:20  ref A   A 30 · del 0 · ins 0 · clip 10 (33%) · depth 30"
+        );
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().min_clip = 31;
+        let text = readout_at(&mut app, 20);
+        assert!(text.contains(" · clip 0 · depth 30"), "{text}");
+    }
+
+    #[test]
+    fn a_clip_pile_up_colours_its_coverage_column_green() {
+        let colours = |clipped: usize, min_clip: u32| {
+            let (mut app, _dir) = clip_app(clipped);
+            zoomed_at(&mut app, 1, 1);
+            let id = id(&app);
+            app.bams.get_mut(&id).unwrap().min_clip = min_clip;
+            let terminal = render(&app, 80, 14);
+            let buffer = terminal.backend().buffer();
+            let y = layout_of(&app).coverage.y + layout_of(&app).coverage.height - 1;
+            (buffer[(18, y)].fg, buffer[(19, y)].fg)
+        };
+        let depth = palette::DEPTH.fg.unwrap();
+        assert_eq!(colours(10, 10), (depth, Color::Indexed(114)), "10 of 30");
+        assert_eq!(colours(25, 10), (depth, Color::Indexed(34)), "25 of 30");
+        assert_eq!(colours(25, 31), (depth, depth), "the clips are 30 long");
+    }
+
+    #[test]
+    fn the_status_line_gives_a_minimum_clip_other_than_the_default() {
+        let (mut app, _dir) = clip_app(10);
+        zoomed_at(&mut app, 1, 1);
+        let status = |app: &App| rows(&render(app, 160, 14))[12].trim_end().to_string();
+        assert!(!status(&app).contains("clips"), "{}", status(&app));
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().min_clip = 25;
+        assert!(
+            status(&app).ends_with("·  clips ≥ 25 bp"),
+            "{}",
+            status(&app)
+        );
+        let view = app.bams.get_mut(&id).unwrap();
+        assert_eq!(clip_text(view, 1000).as_deref(), Some("clips ≥ 25 bp"));
+        view.loaded = None;
+        assert_eq!(clip_text(view, 1000), None);
     }
 
     #[test]
@@ -1539,7 +1629,7 @@ mod tests {
                 31.0
             }
         };
-        let expected = "c:20  ref A   A ~31 · C ~29 (48%) · del 0 · ins 0 · depth ~60";
+        let expected = "c:20  ref A   A ~31 · C ~29 (48%) · del 0 · ins 0 · clip 0 · depth ~60";
         let (mut app, _dir) = readout_app(29, 0);
         base_level_at(&mut app, 1);
         weighted_by(&mut app, a_weighs_31);
@@ -1576,7 +1666,7 @@ mod tests {
         base_level_at(&mut app, 1);
         assert_eq!(
             readout_at(&mut app, 5),
-            "c:5  ref A   A 6 · N 4 (40%) · del 0 · ins 0 · depth 10"
+            "c:5  ref A   A 6 · N 4 (40%) · del 0 · ins 0 · clip 0 · depth 10"
         );
     }
 

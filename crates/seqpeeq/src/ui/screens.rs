@@ -186,6 +186,13 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
             },
         }))
     };
+    let clip = |fraction| {
+        fg(palette::variant(&Signal {
+            pos: 1,
+            fraction,
+            kind: SignalKind::Clip,
+        }))
+    };
     vec![
         ("snp-15", variant(0.15, false)),
         ("snp-35", variant(0.35, false)),
@@ -193,6 +200,8 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
         ("snp-90", variant(0.9, false)),
         ("indel-15", variant(0.15, true)),
         ("indel-65", variant(0.65, true)),
+        ("clip-15", clip(0.15)),
+        ("clip-65", clip(0.65)),
         ("tick-1", fg(palette::tick(1, false))),
         ("tick-2", fg(palette::tick(2, false))),
         ("tick-5", fg(palette::tick(5, false))),
