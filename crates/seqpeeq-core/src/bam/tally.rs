@@ -429,27 +429,27 @@ impl Tally {
     }
 
     /// Note `read`'s clips that fall in the stretch, each standing for
-    /// `weight` reads. A read with neither an aligned base nor a deletion
-    /// has no place for them, and one without SEQ adds nothing to depth,
-    /// so neither adds a clip. A clip counts at the read's first (or last)
-    /// base or deletion, past any skip beside it. One clipped at both ends
+    /// `weight` reads. A read without an aligned base has no place for
+    /// them, and one without SEQ adds nothing to depth, so neither adds a
+    /// clip. A clip counts at the read's first (or last) aligned base,
+    /// past any skip or deletion beside it. One clipped at both ends
     /// of a single base counts once there, with its longer clip.
     fn note_clips(&mut self, read: &Read, weight: f32) {
         let placed = read
             .cigar
             .iter()
-            .any(|(op, _)| matches!(op, 'M' | '=' | 'X' | 'D'));
+            .any(|(op, _)| matches!(op, 'M' | '=' | 'X'));
         if !placed || read.seq.is_empty() {
             return;
         }
         let (lead, trail) = read.clip_lengths();
         let len = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
-        // Skips between a clip and the read's first (or last) base or
-        // deletion: the clip counts past them, where the read has depth.
+        // Skips and deletions between a clip and the read's first (or
+        // last) base: the clip counts past them, at that base.
         let skipped = |ops: &mut dyn Iterator<Item = &(char, u32)>| -> u64 {
             ops.skip_while(|(op, _)| matches!(op, 'S' | 'H'))
-                .take_while(|(op, _)| !matches!(op, 'M' | '=' | 'X' | 'D'))
-                .filter(|(op, _)| *op == 'N')
+                .take_while(|(op, _)| !matches!(op, 'M' | '=' | 'X'))
+                .filter(|(op, _)| matches!(op, 'N' | 'D'))
                 .map(|&(_, n)| u64::from(n))
                 .sum()
         };
@@ -498,14 +498,16 @@ impl Tally {
 
     /// Reads clipped at `pos` by at least `min_clip` bases: how many of
     /// the counted reads, and the estimate for every read (the same
-    /// without a sample).
+    /// without a sample). The weights are summed as the other estimates'
+    /// are, in `f32` and read order, so that equal reads tie exactly.
     pub fn clipped(&self, pos: u64, min_clip: u32) -> (u32, f64) {
         let from = self.clips.partition_point(|c| c.pos < pos);
         let to = self.clips.partition_point(|c| c.pos <= pos);
-        self.clips[from..to]
+        let (n, sum) = self.clips[from..to]
             .iter()
             .filter(|c| c.len >= min_clip)
-            .fold((0, 0.0), |(n, sum), c| (n + 1, sum + f64::from(c.weight)))
+            .fold((0, 0.0f32), |(n, sum), c| (n + 1, sum + c.weight));
+        (n, f64::from(sum))
     }
 
     /// Whether the [`Tally::estimate`]s are weighted from a sample.
@@ -617,14 +619,15 @@ impl Tally {
         };
         let mut k = 0;
         range.into_iter().flatten().filter_map(move |pos| {
-            let mut here = (0, 0.0);
+            // Summed as `clipped` sums them.
+            let (mut n, mut sum) = (0, 0.0f32);
             while let Some(clip) = clips.get(k).filter(|c| c.pos <= pos) {
                 if clip.pos == pos && clip.len >= min_clip {
-                    here = (here.0 + 1, here.1 + f64::from(clip.weight));
+                    (n, sum) = (n + 1, sum + clip.weight);
                 }
                 k += 1;
             }
-            self.signal(pos, here)
+            self.signal(pos, (n, f64::from(sum)))
         })
     }
 
@@ -946,6 +949,23 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_beside_a_deletion_counts_at_the_reads_first_or_last_base() {
+        let a = |n: u32| "A".repeat(n as usize);
+        // Clipped, then 1-5 deleted before bases 6-25.
+        let lead = read(1, &[('S', 15), ('D', 5), ('M', 20)], &a(35), None);
+        // Bases 1-20, 21-25 deleted, then clipped.
+        let trail = read(1, &[('M', 20), ('D', 5), ('S', 15)], &a(35), None);
+        // A deletion alone between clips has no base to count at.
+        let bare = read(1, &[('S', 15), ('D', 5), ('S', 15)], &a(30), None);
+        let t = Tally::of(&[lead, trail, bare], Some(REF), 1, 100).unwrap();
+        assert_eq!(t.clipped(1, MIN_CLIP), (0, 0.0));
+        assert_eq!(t.clipped(25, MIN_CLIP), (0, 0.0));
+        assert_eq!(t.clipped(5, MIN_CLIP), (0, 0.0));
+        assert_eq!(t.clipped(6, MIN_CLIP), (1, 1.0));
+        assert_eq!(t.clipped(20, MIN_CLIP), (1, 1.0));
+    }
+
+    #[test]
     fn uncounted_reads_and_clips_outside_the_stretch_add_nothing() {
         let mut dup = clipped(1, 0, 20, 15);
         dup.flags = 0x400;
@@ -974,6 +994,39 @@ mod tests {
         assert_eq!(
             t.strongest(20, 20, MIN_CLIP).unwrap().kind,
             SignalKind::Clip
+        );
+    }
+
+    #[test]
+    fn sampled_ties_keep_their_order_with_fractional_weights() {
+        // Three reads with C at 10 and three clipped after 10, each
+        // standing for 10/3 reads, beside ten plain reads: a tie the clip
+        // wins.
+        let rs = reads(16, |i| match i {
+            0..3 => with(1, 20, &[(10, b'C')]),
+            3..6 => clipped(1, 0, 10, 15),
+            _ => with(1, 20, &[]),
+        });
+        let w: Vec<f32> = (0..16)
+            .map(|i| if i < 6 { 10.0 / 3.0 } else { 1.0 })
+            .collect();
+        let t = weighted(&rs, &w);
+        assert_eq!(t.clipped(10, MIN_CLIP).1, t.estimate(10).unwrap().bases[1]);
+        assert_eq!(
+            t.strongest(10, 10, MIN_CLIP).unwrap().kind,
+            SignalKind::Clip
+        );
+        // Ten reads deleting 10 and ten clipped after 10, each standing for
+        // 1.2 reads: a tie the indel wins.
+        let rs = reads(20, |i| match i {
+            0..10 => deleting(1, 20, 10),
+            _ => clipped(1, 0, 10, 15),
+        });
+        let t = weighted(&rs, &[1.2; 20]);
+        assert_eq!(t.clipped(10, MIN_CLIP).1, t.estimate(10).unwrap().deleted);
+        assert_eq!(
+            t.strongest(10, 10, MIN_CLIP).unwrap().kind,
+            SignalKind::Indel
         );
     }
 
