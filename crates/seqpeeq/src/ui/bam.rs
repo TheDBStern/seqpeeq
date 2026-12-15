@@ -1339,8 +1339,8 @@ mod tests {
             })
             .fg
         };
-        assert_eq!((clip(0.15), clip(0.649)), (c(114), c(114)));
-        assert_eq!((clip(0.65), clip(1.0)), (c(34), c(34)));
+        assert_eq!((clip(0.15), clip(0.649)), (c(80), c(80)));
+        assert_eq!((clip(0.65), clip(1.0)), (c(37), c(37)));
     }
 
     #[test]
@@ -1550,7 +1550,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_pile_up_colours_its_coverage_column_green() {
+    fn a_clip_pile_up_colours_its_coverage_column_teal() {
         let colours = |clipped: usize, min_clip: u32| {
             let (mut app, _dir) = clip_app(clipped);
             zoomed_at(&mut app, 1, 1);
@@ -1562,8 +1562,8 @@ mod tests {
             (buffer[(18, y)].fg, buffer[(19, y)].fg)
         };
         let depth = palette::DEPTH.fg.unwrap();
-        assert_eq!(colours(10, 10), (depth, Color::Indexed(114)), "10 of 30");
-        assert_eq!(colours(25, 10), (depth, Color::Indexed(34)), "25 of 30");
+        assert_eq!(colours(10, 10), (depth, Color::Indexed(80)), "10 of 30");
+        assert_eq!(colours(25, 10), (depth, Color::Indexed(37)), "25 of 30");
         assert_eq!(colours(25, 31), (depth, depth), "the clips are 30 long");
     }
 

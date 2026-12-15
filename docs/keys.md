@@ -194,8 +194,8 @@ each column of the coverage row is colored according to the highest-frequency no
 | ![red](screens/swatches/snp-90.svg) red | 90% or more carry a SNP |
 | ![light purple](screens/swatches/indel-15.svg) light purple | 15–65% carry an insertion or deletion |
 | ![purple](screens/swatches/indel-65.svg) purple | 65% or more carry an insertion or deletion |
-| ![light green](screens/swatches/clip-15.svg) light green | 15–65% are clipped there |
-| ![green](screens/swatches/clip-65.svg) green | 65% or more are clipped there |
+| ![light teal](screens/swatches/clip-15.svg) light teal | 15–65% are clipped there |
+| ![teal](screens/swatches/clip-65.svg) teal | 65% or more are clipped there |
 
 A position counts only when at least 3 reads and 15% of them carry the same change, which keeps random sequencing
 errors from coloring the row. Each alternative base is counted on its own.
