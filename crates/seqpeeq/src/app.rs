@@ -207,6 +207,8 @@ pub enum PromptKind {
     RenameTip { node: NodeId },
     /// The longest branch to draw as none; nothing to draw every branch.
     Collapse,
+    /// The shortest clip a BAM counts.
+    MinClip,
     /// The file to write the clade at `at` to.
     TreeOut { at: NodeSel },
     /// The file for that clade's sequences, or nothing.
@@ -223,6 +225,7 @@ impl PromptKind {
             PromptKind::Search => "/",
             PromptKind::RenameTip { .. } => "name: ",
             PromptKind::Collapse => "collapse branches up to: ",
+            PromptKind::MinClip => "minimum clip length (bases): ",
             PromptKind::TreeOut { .. } => "tree file: ",
             PromptKind::TreeSeqs { .. } => "sequence file (Enter for none): ",
         }
@@ -2111,6 +2114,7 @@ impl App {
             PromptKind::Search => self.search(prompt.line.text()),
             PromptKind::RenameTip { node } => self.rename_tip(node, prompt.line.text()),
             PromptKind::Collapse => self.collapse_up_to(prompt.line.text()),
+            PromptKind::MinClip => self.min_clip_to(prompt.line.text()),
             PromptKind::TreeOut { at } => self.tree_out(at, prompt.line.text()),
             PromptKind::TreeSeqs { at, out } => {
                 let seqs = prompt.line.text().trim();

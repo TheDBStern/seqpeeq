@@ -805,6 +805,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("- + z", "zoom"),
     ("F", "toggle filtered"),
     ("S", "toggle clips"),
+    ("C", "min clip length"),
     ("click drag", "select reads"),
     ("Space", "select"),
     ("Esc", "clear"),

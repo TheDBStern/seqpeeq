@@ -138,6 +138,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `- + z` | zoom |
 | `F` | toggle filtered |
 | `S` | toggle clips |
+| `C` | min clip length |
 | `click drag` | select reads |
 | `Space` | select |
 | `Esc` | clear |
