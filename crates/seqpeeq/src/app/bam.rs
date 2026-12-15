@@ -5,7 +5,7 @@ use super::*;
 use crate::bam_view::{ContigList, ContigSort, ReadId, pass_bin, serves, zoom_levels};
 use crate::ui::bam::BamHit;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use seqpeeq_core::bam::parse_region;
+use seqpeeq_core::bam::{MIN_CLIP, parse_region};
 use std::time::{Duration, Instant};
 
 /// More selected names than this go to a names file beside the log.
@@ -563,6 +563,29 @@ impl App {
         Some((source, self.bams.get_mut(&id)?))
     }
 
+    /// The shortest clip to count was typed at `C`: a whole number of 1 or
+    /// more, or nothing for the default. Only the drawing changes, so
+    /// nothing is logged.
+    pub(super) fn min_clip_to(&mut self, text: &str) {
+        let typed = text.trim();
+        let min_clip = if typed.is_empty() {
+            MIN_CLIP
+        } else {
+            match typed.parse::<u32>() {
+                Ok(n) if n >= 1 => n,
+                _ => {
+                    self.status = format!("error: '{typed}' is not a whole number of 1 or more");
+                    return;
+                }
+            }
+        };
+        let Some((_, view)) = self.bam_mut() else {
+            return;
+        };
+        view.min_clip = min_clip;
+        self.status = format!("clips of {min_clip} bases or more are counted");
+    }
+
     /// A key on the BAM tab.
     pub(super) fn bam_key(&mut self, key: &KeyEvent) {
         use Direction::{Back, Forward};
@@ -576,6 +599,10 @@ impl App {
             KeyCode::Char('a') => return self.bam_axis(),
             KeyCode::Char('A') => return self.bam_elsewhere(),
             KeyCode::Char('g') => return self.open_prompt(PromptKind::Goto, ""),
+            KeyCode::Char('C') => {
+                let now = self.bam().map(|(_, _, view)| view.min_clip.to_string());
+                return self.open_prompt(PromptKind::MinClip, &now.unwrap_or_default());
+            }
             KeyCode::Char(']') => return self.bam_jump(Forward, Covered),
             KeyCode::Char('[') => return self.bam_jump(Back, Covered),
             KeyCode::Char('}') => return self.bam_jump(Forward, Empty),
@@ -1565,7 +1592,7 @@ pub(crate) mod tests {
         app.handle_done(Done::Window {
             dataset: id,
             generation: generation - 1,
-            result: Ok(stale),
+            result: Ok(Box::new(stale)),
         });
         assert_eq!(app.bams[&id].loaded.as_ref().unwrap().window.count, 7);
     }
@@ -1839,6 +1866,62 @@ pub(crate) mod tests {
         app.bams.get_mut(&id(&app)).unwrap().back.clear();
         keys(&mut app, "'");
         assert_eq!(app.status, "nothing to go back to");
+    }
+
+    /// The prompt being typed, its lead included.
+    fn prompt_line(app: &App) -> String {
+        match &app.mode {
+            Mode::Prompt(p) => format!("{}{}", p.kind.lead(), p.line.text()),
+            _ => panic!("no prompt is open"),
+        }
+    }
+
+    /// `C`, `text` in place of what the line holds, and Enter.
+    fn set_min_clip(app: &mut App, text: &str) {
+        press(app, KeyCode::Char('C'));
+        let Mode::Prompt(p) = &app.mode else {
+            panic!("C opened no prompt");
+        };
+        for _ in 0..p.line.text().chars().count() {
+            press(app, KeyCode::Backspace);
+        }
+        for c in text.chars() {
+            press(app, KeyCode::Char(c));
+        }
+        press(app, KeyCode::Enter);
+    }
+
+    #[test]
+    fn shift_c_sets_the_minimum_clip() {
+        let (mut app, _dir) = with_bam();
+        // As if nothing had been read yet.
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().loaded = None;
+        let logged = app.session.history().len();
+        press(&mut app, KeyCode::Char('C'));
+        assert_eq!(prompt_line(&app), "minimum clip length (bases): 10");
+        press(&mut app, KeyCode::Esc);
+        assert_eq!(view(&app).min_clip, 10);
+        for bad in ["0", "-3", "abc", "1.5"] {
+            set_min_clip(&mut app, bad);
+            assert_eq!(view(&app).min_clip, 10, "{bad}");
+            assert_eq!(
+                app.status,
+                format!("error: '{bad}' is not a whole number of 1 or more")
+            );
+        }
+        set_min_clip(&mut app, " 25 ");
+        assert_eq!(
+            (view(&app).min_clip, app.status.as_str()),
+            (25, "clips of 25 bases or more are counted")
+        );
+        press(&mut app, KeyCode::Char('C'));
+        assert_eq!(prompt_line(&app), "minimum clip length (bases): 25");
+        press(&mut app, KeyCode::Esc);
+        set_min_clip(&mut app, "");
+        assert_eq!(view(&app).min_clip, 10, "empty restores the default");
+        settle(&mut app);
+        assert_eq!(app.session.history().len(), logged, "nothing is logged");
     }
 
     #[test]

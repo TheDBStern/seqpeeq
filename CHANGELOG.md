@@ -12,6 +12,8 @@ All notable changes to seqpeeq are listed here. The format follows
   as close (#37).
 - Picking two tips of a tree shows the distance between them (#37).
 - `c` in a tree sets the longest branch to draw as none (#37).
+- Reads clipped at the same position are counted: the allele readout shows `clip N`, and clip pile-ups color the
+  coverage row teal. `C` sets the shortest clip counted, 10 bases by default (#38).
 
 ### Changed
 

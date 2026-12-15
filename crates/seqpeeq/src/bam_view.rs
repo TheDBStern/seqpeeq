@@ -6,7 +6,7 @@ use crate::elsewhere::ElsewhereList;
 use crate::read_axis::AxisView;
 use std::cmp::{Ordering, Reverse};
 
-use seqpeeq_core::bam::{Contig, Edit, Place, Read, Region, Tally, Window};
+use seqpeeq_core::bam::{Contig, Edit, MIN_CLIP, Place, Read, Region, Tally, Window};
 
 use crate::line::LineEdit;
 
@@ -399,6 +399,8 @@ pub struct BamView {
     pub show_filtered: bool,
     /// `S`: hide clipped ends.
     pub hide_clips: bool,
+    /// `C`: the shortest clip counted.
+    pub min_clip: u32,
     pub selected: Vec<ReadId>,
     /// A finished stretch of reference on this contig, `start <= end`.
     pub marked: Option<(u64, u64)>,
@@ -444,6 +446,7 @@ impl BamView {
             height: 0,
             show_filtered: false,
             hide_clips: false,
+            min_clip: MIN_CLIP,
             selected: Vec::new(),
             marked: None,
             marking: None,

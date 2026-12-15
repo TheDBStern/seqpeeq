@@ -93,16 +93,20 @@ pub const DEPTH: Style = Style::new().fg(Color::Indexed(68));
 
 /// A coverage bar over a column whose strongest departure from the
 /// reference is `signal`: yellow, amber, orange and red as more of the
-/// reads carry a SNP; light purple, then purple, for an indel.
+/// reads carry a SNP; light purple, then purple, for an indel; light
+/// teal, then teal, for reads clipped there.
 pub fn variant(signal: &seqpeeq_core::bam::Signal) -> Style {
     let f = signal.fraction;
-    let colour = match (signal.indel, f) {
-        (true, f) if f >= 0.65 => 129,
-        (true, _) => 183,
-        (false, f) if f >= 0.9 => 160,
-        (false, f) if f >= 0.65 => 202,
-        (false, f) if f >= 0.35 => 214,
-        (false, _) => 226,
+    use seqpeeq_core::bam::SignalKind;
+    let colour = match (signal.kind, f) {
+        (SignalKind::Indel, f) if f >= 0.65 => 129,
+        (SignalKind::Indel, _) => 183,
+        (SignalKind::Clip, f) if f >= 0.65 => 37,
+        (SignalKind::Clip, _) => 80,
+        (SignalKind::Snp, f) if f >= 0.9 => 160,
+        (SignalKind::Snp, f) if f >= 0.65 => 202,
+        (SignalKind::Snp, f) if f >= 0.35 => 214,
+        (SignalKind::Snp, _) => 226,
     };
     Style::new().fg(Color::Indexed(colour))
 }

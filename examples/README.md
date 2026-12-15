@@ -24,8 +24,10 @@ What's in `reads.bam` (positions on `ref.fa`):
 | `chr1:1,008-1,038` | three pairs whose mates are 5 kb away, so not proper pairs |
 | `chr1:1,015-1,039` | four reads with 20 soft-clipped bases |
 | `chr1:1,012-1,050` | dimmed reads: two with mapping quality 0, a duplicate and a secondary |
+| `chr1:4,001-4,300` | deleted in about half the reads, too long to align across: reads that span it are clipped at `chr1:4,000` or `chr1:4,301` |
 | `chr1:8,001` and `chr1:8,011` | two spliced reads, each skipping 800 bp |
 | `chr1:12,001-12,600` | no reads at all |
+| `chr1:15,001-15,300` | deleted in every read: no reads inside, and the reads at its edges are clipped |
 
 To try them, from the top of the repository:
 

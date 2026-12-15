@@ -138,6 +138,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `- + z` | zoom |
 | `F` | toggle filtered |
 | `S` | toggle clips |
+| `C` | min clip length |
 | `click drag` | select reads |
 | `Space` | select |
 | `Esc` | clear |
@@ -193,9 +194,16 @@ each column of the coverage row is colored according to the highest-frequency no
 | ![red](screens/swatches/snp-90.svg) red | 90% or more carry a SNP |
 | ![light purple](screens/swatches/indel-15.svg) light purple | 15–65% carry an insertion or deletion |
 | ![purple](screens/swatches/indel-65.svg) purple | 65% or more carry an insertion or deletion |
+| ![light teal](screens/swatches/clip-15.svg) light teal | 15–65% are clipped there |
+| ![teal](screens/swatches/clip-65.svg) teal | 65% or more are clipped there |
 
 A position counts only when at least 3 reads and 15% of them carry the same change, which keeps random sequencing
 errors from coloring the row. Each alternative base is counted on its own.
+
+A read is **clipped** at a position when its CIGAR clips at least 10 bases next to it, soft and hard clips together
+(`C` changes the minimum; the status line shows it when it isn't 10). A clip at the start of a read counts at its first
+aligned base, one at the end at its last. Reads clipped at one place often mark the breakpoint of an insertion or
+deletion too large for the aligner to write as one, carried by only some of the reads.
 
 Zoomed out, each read bar is ticked where that read differs from the reference:
 
@@ -215,7 +223,7 @@ stretch. The allele counts are then marked as estimates: `C ~6,000 (30%) · A ~1
 still needs at least 3 reads in the sample to be colored.
 
 **Click the coverage row** to see the allele counts at the highest-frequency variant in that column (or at the cursor base,
-a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · depth 30`. `h` and `l` move it
+a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · clip 0 · depth 30`. `h` and `l` move it
 along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.

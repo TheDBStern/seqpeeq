@@ -408,8 +408,11 @@ pub fn info_text(app: &App) -> (String, String) {
         let differs = bam::variant_summary_text(view, contig.length)
             .map(|s| format!("  ·  {s}"))
             .unwrap_or_default();
+        let clips = bam::clip_text(view, contig.length)
+            .map(|s| format!("  ·  {s}"))
+            .unwrap_or_default();
         left = format!(
-            "{}:{}{depth}  column = {} bp{sampled}{differs}",
+            "{}:{}{depth}  column = {} bp{sampled}{differs}{clips}",
             contig.name, view.cursor, view.per_col
         );
         if !view.over.is_empty() {
@@ -802,6 +805,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("- + z", "zoom"),
     ("F", "toggle filtered"),
     ("S", "toggle clips"),
+    ("C", "min clip length"),
     ("click drag", "select reads"),
     ("Space", "select"),
     ("Esc", "clear"),

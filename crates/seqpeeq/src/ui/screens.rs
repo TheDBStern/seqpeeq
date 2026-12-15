@@ -173,13 +173,24 @@ fn scene_bam_variants() {
 fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
     use crate::bam_view::ReadKind;
     use crate::palette;
-    use seqpeeq_core::bam::Signal;
+    use seqpeeq_core::bam::{Signal, SignalKind};
     let fg = |style: ratatui::style::Style| style.fg.expect("a foreground");
     let variant = |fraction, indel| {
         fg(palette::variant(&Signal {
             pos: 1,
             fraction,
-            indel,
+            kind: if indel {
+                SignalKind::Indel
+            } else {
+                SignalKind::Snp
+            },
+        }))
+    };
+    let clip = |fraction| {
+        fg(palette::variant(&Signal {
+            pos: 1,
+            fraction,
+            kind: SignalKind::Clip,
         }))
     };
     vec![
@@ -189,6 +200,8 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
         ("snp-90", variant(0.9, false)),
         ("indel-15", variant(0.15, true)),
         ("indel-65", variant(0.65, true)),
+        ("clip-15", clip(0.15)),
+        ("clip-65", clip(0.65)),
         ("tick-1", fg(palette::tick(1, false))),
         ("tick-2", fg(palette::tick(2, false))),
         ("tick-5", fg(palette::tick(5, false))),

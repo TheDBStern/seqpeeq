@@ -11,10 +11,10 @@
 <rect x="504" y="408" width="8.4" height="17" fill="#8700ff"/>
 <rect x="504" y="442" width="8.4" height="17" fill="#8700ff"/>
 <text x="0" y="13" textLength="84" fill="#1e1e1e" font-weight="bold" xml:space="preserve"> reads.bam</text>
-<text x="0" y="30" textLength="235.2" fill="#d4d4d4" xml:space="preserve">chr1  20,000 bp  2,575 reads</text>
+<text x="0" y="30" textLength="235.2" fill="#d4d4d4" xml:space="preserve">chr1  20,000 bp  2,517 reads</text>
 <text x="252" y="30" textLength="25.2" fill="#5f87d7" xml:space="preserve">▄▇▇</text>
 <text x="277.2" y="30" textLength="8.4" fill="#5f87d7" xml:space="preserve">█</text>
-<text x="285.6" y="30" textLength="554.4" fill="#5f87d7" xml:space="preserve">▆▆▆▆▅▆▅▇▆▆▆▇▆▅▆▇▇▇▆▇▇▆▆▇▆▆▆▆▆▇▆▇▇▆▇▆▅▄  ▃▆█▇▇▆▇▇▇▆▆▅▅▇▇▇▇▇▆▆▇▇▆▇▆▂</text>
+<text x="285.6" y="30" textLength="554.4" fill="#5f87d7" xml:space="preserve">▆▆▆▆▅▆▅▇▆▆▄▆▆▅▆▇▇▇▆▇▇▆▆▇▆▆▆▆▆▇▆▇▇▆▇▆▅▄  ▃▆█▇▇▆▇▇▃▃▆▅▅▇▇▇▇▇▆▆▇▇▆▇▆▂</text>
 <text x="0" y="47" textLength="8.4" fill="#eeeeee" xml:space="preserve">1</text>
 <text x="8.4" y="47" textLength="772.8" fill="#d4d4d4" xml:space="preserve">001     1010      1020      1030      1040      1050      1060      1070      1080      1090</text>
 <text x="0" y="64" textLength="8.4" fill="#d75f5f" xml:space="preserve">T</text>

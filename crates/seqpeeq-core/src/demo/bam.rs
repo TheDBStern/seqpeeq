@@ -52,6 +52,10 @@ struct Variants {
     insertion: Option<(u64, &'static [u8])>,
     /// About a third of the reads lack these positions.
     deletion: Option<(u64, u64)>,
+    /// Deletions too large to align across, each lacking its positions in
+    /// about the given percent of reads: a read across one is aligned on
+    /// its longer side and clipped on the other.
+    large: &'static [(u64, u64, u64)],
 }
 
 const MAIN: Variants = Variants {
@@ -59,6 +63,7 @@ const MAIN: Variants = Variants {
     het: Some(1_045),
     insertion: Some((1_060, b"TA")),
     deletion: Some((1_085, 1_087)),
+    large: &[(4_001, 4_300, 50), (15_001, 15_300, 100)],
 };
 
 const SECOND: Variants = Variants {
@@ -66,7 +71,14 @@ const SECOND: Variants = Variants {
     het: None,
     insertion: None,
     deletion: None,
+    large: &[],
 };
+
+/// Whether a read starting at `pos` carries a deletion found in `percent`
+/// of reads: from its position, so that no other read changes.
+fn carries(pos: u64, percent: u64) -> bool {
+    (pos.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) % 100 < percent
+}
 
 /// A different base: A↔G, C↔T.
 fn alt(base: u8) -> u8 {
@@ -104,6 +116,9 @@ struct Reads<'a> {
     rng: Lcg,
     reference: &'a [(String, Vec<u8>)],
     variants: &'a Variants,
+    /// Reads left out inside large deletions, still counted in names so
+    /// that every other read keeps its own.
+    dropped: usize,
 }
 
 impl Reads<'_> {
@@ -126,8 +141,31 @@ impl Reads<'_> {
         {
             pos = b + 1;
         }
+        // The large deletion this read carries, if any, and where it moves
+        // past it: (bases before it, CIGAR ops before it, its end).
+        let large = v
+            .large
+            .iter()
+            .find(|&&(a, b, percent)| chr1 && pos <= b && pos + n > a && carries(pos, percent))
+            .map(|&(a, b, _)| (a, b));
+        if let Some((a, b)) = large
+            && (a..=b).contains(&pos)
+        {
+            pos = b + 1;
+        }
+        let mut across = None;
         let (mut cigar, mut bases, mut at) = (Vec::new(), Vec::new(), pos);
         while (bases.len() as u64) < n {
+            if let Some((a, b)) = large
+                && at == a
+            {
+                across = Some((bases.len(), cigar.len(), b));
+                // Kept apart from the bases on either side until one is
+                // clipped below.
+                push(&mut cigar, Kind::Deletion, (b - a + 1) as usize);
+                at = b + 1;
+                continue;
+            }
             if let (true, Some((a, b))) = (del, v.deletion)
                 && at == a
             {
@@ -150,7 +188,31 @@ impl Reads<'_> {
             }
             at += 1;
         }
+        // Across a large deletion: align the longer side, clip the other.
+        if let Some((before, ops, b)) = across {
+            let after = bases.len() - before;
+            if before >= after {
+                cigar.truncate(ops);
+                push(&mut cigar, Kind::SoftClip, after);
+            } else {
+                let mut clipped = vec![(Kind::SoftClip, before)];
+                clipped.extend(cigar.drain(ops + 1..));
+                cigar = clipped;
+                pos = b + 1;
+            }
+        }
         (cigar, bases, pos)
+    }
+
+    /// Whether a read starting at `pos` on `contig` would start inside a
+    /// large deletion it carries, so that it has no place to be.
+    fn gone(&self, contig: usize, pos: u64) -> bool {
+        contig == 0
+            && self
+                .variants
+                .large
+                .iter()
+                .any(|&(a, b, percent)| (a..=b).contains(&pos) && carries(pos, percent))
     }
 
     fn random_bases(&mut self, n: u64) -> Vec<u8> {
@@ -162,7 +224,7 @@ impl Reads<'_> {
     fn pairs(&mut self, recs: &mut Vec<Rec>, contig: usize, depth: u64, avoid: Option<(u64, u64)>) {
         let len = self.reference[contig].1.len() as u64;
         let count = len * depth / (2 * READ);
-        let base = recs.len();
+        let base = recs.len() + self.dropped;
         for i in 0..count {
             let fragment = self.rng.range(300, 500);
             let p = self.rng.range(1, len - fragment - 3);
@@ -173,13 +235,26 @@ impl Reads<'_> {
                 continue;
             }
             let q = p + fragment - READ;
+            let gone = (self.gone(contig, p), self.gone(contig, q));
             let (c1, s1, p) = self.aligned(contig, p, READ);
             let (c2, s2, q) = self.aligned(contig, q, READ);
             let first_forward = self.rng.range(0, 1) == 0;
             let (f1, f2) = if first_forward { (99, 147) } else { (163, 83) };
             let name = format!("pair{}", base + i as usize);
-            recs.push(rec(&name, f1, contig, p, c1, s1, Some((contig, q))));
-            recs.push(rec(&name, f2, contig, q, c2, s2, Some((contig, p))));
+            // A read starting inside a large deletion it carries is left
+            // out, its mate kept as a single read: only now, so that every
+            // other pair draws as before.
+            let single = |flags: u16| flags & 0x10;
+            match gone {
+                (false, false) => {
+                    recs.push(rec(&name, f1, contig, p, c1, s1, Some((contig, q))));
+                    recs.push(rec(&name, f2, contig, q, c2, s2, Some((contig, p))));
+                }
+                (true, false) => recs.push(rec(&name, single(f2), contig, q, c2, s2, None)),
+                (false, true) => recs.push(rec(&name, single(f1), contig, p, c1, s1, None)),
+                (true, true) => {}
+            }
+            self.dropped += usize::from(gone.0) + usize::from(gone.1);
         }
     }
 
@@ -325,6 +400,7 @@ pub fn write_reads(
         rng: Lcg(seed),
         reference,
         variants,
+        dropped: 0,
     };
     let mut recs = Vec::new();
     reads.pairs(&mut recs, 0, depths[0], avoid);
@@ -558,6 +634,74 @@ pub(crate) mod tests {
             .filter(|&&b| b != reference[0].1[1_044])
             .count();
         assert!(alt > 0 && alt < at_1045.len(), "{alt} of {}", at_1045.len());
+    }
+
+    #[test]
+    fn large_deletions_leave_clip_pile_ups() {
+        use crate::bam::{MIN_CLIP, Read, RefSlice, SignalKind, Tally};
+        let (_dir, path) = written(Sample::Main);
+        let (_, recs) = records(&path);
+        let reference = reference(REF_SEED);
+        let reads: Vec<Read> = recs
+            .iter()
+            .filter(|r| r.reference_sequence_id() == Some(0))
+            .map(|r| Read {
+                flags: u16::from(r.flags()),
+                start: start(r),
+                end: end(r),
+                cigar: cigar_of(r),
+                seq: r.sequence().as_ref().to_vec(),
+                ..Default::default()
+            })
+            .collect();
+        let chr1 = Some(RefSlice {
+            start: 1,
+            bases: &reference[0].1,
+        });
+        let t = Tally::of(&reads, chr1, 1, 20_000).unwrap();
+        // Each edge: the strongest signal near it is a clip pile-up at the
+        // base beside it. The deletion in about half the reads gives light
+        // teal (under 65%); the one in every read gives teal (65% or more)
+        // at its left edge.
+        let at = |pos: u64| {
+            let s = t.strongest(pos - 5, pos + 5, MIN_CLIP).expect("a signal");
+            assert_eq!((s.pos, s.kind), (pos, SignalKind::Clip), "{s:?}");
+            s.fraction
+        };
+        assert!(at(4_000) < 0.65 && at(4_301) < 0.65);
+        assert!(at(15_000) >= 0.65, "{}", at(15_000));
+        at(15_301);
+        assert_eq!(t.counts(15_150).unwrap().depth(), 0, "no read inside");
+        // Nothing reads as a clip pile-up anywhere else.
+        let elsewhere = (1..=20_000u64)
+            .step_by(10)
+            .filter(|&a| !(3_990..=4_310).contains(&a) && !(14_990..=15_310).contains(&a))
+            .filter_map(|a| t.strongest(a, a + 9, MIN_CLIP))
+            .find(|s| s.kind == SignalKind::Clip);
+        assert_eq!(elsewhere, None);
+    }
+
+    /// The record's CIGAR as `Read` holds it.
+    fn cigar_of(r: &RecordBuf) -> Vec<(char, u32)> {
+        let text = cigar_text(
+            &r.cigar()
+                .as_ref()
+                .iter()
+                .map(|op| (op.kind(), op.len()))
+                .collect::<Vec<_>>(),
+        );
+        let mut out = Vec::new();
+        let mut n = 0u32;
+        for c in text.chars() {
+            match c.to_digit(10) {
+                Some(d) => n = n * 10 + d,
+                None => {
+                    out.push((c, n));
+                    n = 0;
+                }
+            }
+        }
+        out
     }
 
     #[test]

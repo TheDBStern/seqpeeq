@@ -211,6 +211,20 @@ impl Read {
         let ops = || self.cigar.iter().filter(|(op, _)| *op != 'H');
         (clip(ops().next()), clip(ops().next_back()))
     }
+
+    /// How many bases are clipped, soft and hard together, at its start
+    /// and at its end. A CIGAR of clips alone gives them all to the start.
+    pub fn clip_lengths(&self) -> (u64, u64) {
+        let is_clip = |&&(op, _): &&(char, u32)| matches!(op, 'S' | 'H');
+        let sum = |ops: &mut dyn Iterator<Item = &(char, u32)>| -> u64 {
+            ops.map(|&(_, n)| u64::from(n)).sum()
+        };
+        let lead = sum(&mut self.cigar.iter().take_while(is_clip));
+        if self.cigar.iter().all(|op| is_clip(&op)) {
+            return (lead, 0);
+        }
+        (lead, sum(&mut self.cigar.iter().rev().take_while(is_clip)))
+    }
 }
 
 #[cfg(test)]
@@ -374,5 +388,13 @@ mod tests {
         assert_eq!(read("10M40H", 51, b"").clips(), (0, 0));
         assert_eq!(read("10M", 1, b"").clips(), (0, 0));
         assert_eq!(read("", 1, b"").clips(), (0, 0));
+    }
+
+    #[test]
+    fn clip_lengths_sum_soft_and_hard_clips_at_each_end() {
+        assert_eq!(read("5H3S10M2S4H", 1, b"").clip_lengths(), (8, 6));
+        assert_eq!(read("30H20M", 1, b"").clip_lengths(), (30, 0));
+        assert_eq!(read("10M", 1, b"").clip_lengths(), (0, 0));
+        assert_eq!(read("", 1, b"").clip_lengths(), (0, 0));
     }
 }
