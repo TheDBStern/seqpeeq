@@ -231,7 +231,7 @@ pub fn effect(
     let c = phase + (u64::from(n) - 1) * 3 + i as u64 + 1;
     let p = if new == aa {
         format!("{aa}{n}=")
-    } else if n == 1 && aa == 'M' {
+    } else if n == 1 && aa == 'M' && t.phase == Some(0) {
         "M1?".to_string()
     } else {
         format!("{aa}{n}{new}")
@@ -426,6 +426,16 @@ mod tests {
         assert_eq!(effect(&spliced, 15, &[], b'A', Some(b'C')), "T CDS");
         let plain = transcript(Strand::Forward, &[(1, 20)], &[]);
         assert_eq!(effect(&plain, 5, &[], b'A', Some(b'C')), "T exon");
+    }
+
+    #[test]
+    fn codon_1_is_a_start_only_with_phase_0() {
+        // Phase 1: codon 1 is 2-4 (ATG), not the coding sequence's start.
+        let mut t = transcript(Strand::Forward, &[(1, 10)], &[(1, 10)]);
+        t.phase = Some(1);
+        let all = codons(&t, 1, 10, &mut bases(1, "CATGAAATAA"));
+        assert_eq!(all[0].bases, [2, 3, 4]);
+        assert_eq!(effect(&t, 3, &all, b'T', Some(b'C')), "T c.3T>C p.M1T");
     }
 
     #[test]

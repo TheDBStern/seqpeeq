@@ -367,6 +367,8 @@ pub(crate) struct Feature {
     pub transcript_name: Option<String>,
     pub biotype: Option<String>,
     pub tags: Vec<String>,
+    /// GFF3's `locus_tag`, a name for a feature that has no other.
+    pub locus_tag: Option<String>,
 }
 
 impl Feature {
@@ -387,6 +389,7 @@ impl Feature {
             transcript_name: None,
             biotype: None,
             tags: Vec::new(),
+            locus_tag: None,
         }
     }
 }

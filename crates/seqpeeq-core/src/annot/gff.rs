@@ -109,12 +109,14 @@ pub(crate) fn gff3_line(line: &str) -> Result<Parsed, String> {
                 f.biotype.get_or_insert_with(|| decode(value));
             }
             "tag" => f.tags.extend(list()),
+            "locus_tag" => f.locus_tag = Some(decode(value)),
             _ => {}
         }
     }
     if f.name.is_none() && f.kind == Kind::Gene {
-        f.name = gene;
+        f.name = gene.clone();
     }
+    f.gene_name = gene;
     Ok(Parsed::Feature(Box::new(f)))
 }
 

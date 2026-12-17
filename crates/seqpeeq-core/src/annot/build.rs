@@ -30,9 +30,25 @@ struct TxB {
     canonical: bool,
     declared: bool,
     exons: Vec<(u64, u64)>,
-    cds: Vec<(u64, u64, Option<u8>)>,
+    /// Coding pieces: span, phase, and which of `groups` they belong to.
+    cds: Vec<(u64, u64, Option<u8>, Option<usize>)>,
+    /// The ids and names of the coding sequences among `cds`: more than
+    /// one when several coding sequences sit under a gene directly (NCBI's
+    /// viruses and prokaryotes).
+    groups: Vec<(String, Option<String>)>,
     stops: Vec<(u64, u64)>,
     order: usize,
+}
+
+/// A feature of no kind seqpeeq knows that has an id and a parent: a
+/// transcript (NCBI's `Y_RNA`, `vault_RNA` …) if exons name it.
+struct OtherB {
+    parent: String,
+    name: Option<String>,
+    seqid: u32,
+    strand: Strand,
+    span: (u64, u64),
+    biotype: Option<String>,
 }
 
 /// Lines read into genes and transcripts, then [`Builder::finish`]ed on the
@@ -43,6 +59,7 @@ pub(super) struct Builder<'a> {
     seqid_of: HashMap<String, u32>,
     genes: HashMap<String, GeneB>,
     txs: HashMap<String, TxB>,
+    others: HashMap<String, OtherB>,
     order: usize,
     skipped: u64,
     first_bad: Option<(u64, String)>,
@@ -71,6 +88,7 @@ impl<'a> Builder<'a> {
             seqid_of: HashMap::new(),
             genes: HashMap::new(),
             txs: HashMap::new(),
+            others: HashMap::new(),
             order: 0,
             skipped: 0,
             first_bad: None,
@@ -141,7 +159,18 @@ impl<'a> Builder<'a> {
         }
         match f.kind {
             Kind::Exon => tx.exons.push((f.start, f.end)),
-            Kind::Cds => tx.cds.push((f.start, f.end, f.phase)),
+            Kind::Cds => {
+                let group =
+                    f.id.as_ref()
+                        .map(|id| match tx.groups.iter().position(|(g, _)| g == id) {
+                            Some(i) => i,
+                            None => {
+                                tx.groups.push((id.clone(), f.name.clone()));
+                                tx.groups.len() - 1
+                            }
+                        });
+                tx.cds.push((f.start, f.end, f.phase, group));
+            }
             Kind::StopCodon => tx.stops.push((f.start, f.end)),
             _ => {}
         }
@@ -184,8 +213,39 @@ impl<'a> Builder<'a> {
                 for parent in &f.parents {
                     self.part(parent, &f, seqid);
                 }
+                // A coding piece with no parent stands for a gene of its
+                // own, as Prokka writes them: its lines share its id.
+                if let (true, Some(id)) = (f.parents.is_empty(), &f.id) {
+                    let name = f
+                        .name
+                        .clone()
+                        .or_else(|| f.gene_name.clone())
+                        .or_else(|| f.locus_tag.clone());
+                    let tx = self.tx(id);
+                    if tx.name.is_none() {
+                        tx.name = name;
+                    }
+                    let id = id.clone();
+                    let mut piece = f;
+                    piece.id = None;
+                    self.part(&id, &piece, seqid);
+                }
             }
-            Kind::Other => {}
+            Kind::Other => {
+                if let (Some(id), Some(parent)) = (f.id, f.parents.into_iter().next()) {
+                    self.others.insert(
+                        id,
+                        OtherB {
+                            parent,
+                            name: f.name.or(f.gene_name),
+                            seqid,
+                            strand: f.strand,
+                            span: (f.start, f.end),
+                            biotype: f.biotype,
+                        },
+                    );
+                }
+            }
         }
     }
 
@@ -294,9 +354,70 @@ impl<'a> Builder<'a> {
         let mut members: HashMap<String, Vec<(String, TxB)>> = HashMap::new();
         let mut txs: Vec<(String, TxB)> = std::mem::take(&mut self.txs).into_iter().collect();
         txs.sort_by_key(|(_, tx)| tx.order);
+        // Features of other kinds that exons name are transcripts.
+        for (key, tx) in &mut txs {
+            if tx.declared {
+                continue;
+            }
+            if let Some(other) = self.others.remove(key.as_str()) {
+                tx.declared = true;
+                tx.gene = Some(other.parent);
+                tx.name = tx.name.take().or(other.name);
+                tx.seqid = Some(other.seqid);
+                tx.strand = Some(other.strand);
+                widen(&mut tx.span, other.span.0, other.span.1);
+                tx.biotype = tx.biotype.take().or(other.biotype);
+            }
+        }
+        // A transcript whose parent is a transcript (a miRNA under its
+        // primary transcript) belongs to that one's gene.
+        let parent_of: HashMap<String, Option<String>> = txs
+            .iter()
+            .map(|(key, tx)| (key.clone(), tx.gene.clone()))
+            .collect();
+        for (_, tx) in &mut txs {
+            for _ in 0..8 {
+                let Some(parent) = tx.gene.as_ref() else {
+                    break;
+                };
+                if self.genes.contains_key(parent) {
+                    break;
+                }
+                match parent_of.get(parent) {
+                    Some(Some(up)) if up != parent => tx.gene = Some(up.clone()),
+                    _ => break,
+                }
+            }
+        }
+        // Several coding sequences under a gene directly, told apart by
+        // their ids, are transcripts of their own.
+        let mut split: Vec<(String, TxB)> = Vec::with_capacity(txs.len());
         for (key, tx) in txs {
+            if tx.declared || tx.groups.len() < 2 || !self.genes.contains_key(&key) {
+                split.push((key, tx));
+                continue;
+            }
+            for (i, (id, name)) in tx.groups.iter().enumerate() {
+                let part = TxB {
+                    name: name.clone(),
+                    gene: Some(key.clone()),
+                    seqid: tx.seqid,
+                    strand: tx.strand,
+                    declared: true,
+                    cds: tx.cds.iter().filter(|p| p.3 == Some(i)).copied().collect(),
+                    order: tx.order,
+                    ..TxB::default()
+                };
+                split.push((id.clone(), part));
+            }
+        }
+        for (key, tx) in split {
             let gene_key = tx.gene.clone().unwrap_or_else(|| key.clone());
+            let named = (gene_key == key).then(|| tx.name.clone()).flatten();
             let gene = self.gene(&gene_key);
+            if gene.name.is_none() {
+                gene.name = named;
+            }
             if gene.seqid.is_none() {
                 gene.seqid = tx.seqid;
             }
@@ -395,6 +516,21 @@ fn joined(mut spans: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
     out
 }
 
+/// Spans sorted, and those that touch joined. Overlapping ones stay apart:
+/// a coding sequence that slips back a base (a programmed frameshift)
+/// reads that base twice.
+fn touching(mut spans: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    spans.sort_unstable();
+    let mut out: Vec<(u64, u64)> = Vec::with_capacity(spans.len());
+    for (s, e) in spans {
+        match out.last_mut() {
+            Some(last) if s == last.1 + 1 => last.1 = e,
+            _ => out.push((s, e)),
+        }
+    }
+    out
+}
+
 /// Spans cut to a contig of `length` bases; those past its end dropped.
 fn cut(spans: Vec<(u64, u64)>, length: u64) -> Vec<(u64, u64)> {
     spans
@@ -408,16 +544,23 @@ fn cut(spans: Vec<(u64, u64)>, length: u64) -> Vec<(u64, u64)> {
 fn transcript_of(key: String, tx: TxB, strand: Strand, length: u64) -> Option<Transcript> {
     let strand = tx.strand.unwrap_or(strand);
     let mut pieces = tx.cds;
-    pieces.sort_unstable_by_key(|&(s, e, _)| (s, e));
-    // The phase of the 5'-most piece.
+    pieces.sort_unstable_by_key(|&(s, e, _, _)| (s, e));
+    pieces.dedup_by_key(|p| (p.0, p.1));
+    // The phase of the 5'-most piece, unless the contig's end cut it off.
     let phase = match strand {
-        Strand::Forward => pieces.first().and_then(|p| p.2),
-        Strand::Reverse => pieces.last().and_then(|p| p.2),
+        Strand::Forward => pieces.first().filter(|p| p.0 <= length).and_then(|p| p.2),
+        Strand::Reverse => pieces.last().filter(|p| p.1 <= length).and_then(|p| p.2),
         Strand::Unknown => None,
     };
-    let mut cds: Vec<(u64, u64)> = pieces.iter().map(|&(s, e, _)| (s, e)).collect();
-    cds.extend(tx.stops);
-    let cds = cut(joined(cds), length);
+    let mut cds: Vec<(u64, u64)> = pieces.iter().map(|&(s, e, _, _)| (s, e)).collect();
+    // A stop codon outside the coding sequence (GTF's) joins it; one the
+    // coding sequence already holds (GFF3's) adds nothing.
+    for (s, e) in tx.stops {
+        if !cds.iter().any(|&(a, b)| a <= e && s <= b) {
+            cds.push((s, e));
+        }
+    }
+    let cds = cut(touching(cds), length);
     let mut exons = cut(joined(tx.exons), length);
     if exons.is_empty() {
         exons = cds.clone();
@@ -926,6 +1069,102 @@ c1\t.\tstop_codon\t1100\t1102\t.\t-\t0\tgene_id \"G2\"; transcript_id \"T2\";
         eprintln!("{lines} lines: {} in {took:?}", a.summary());
         assert_eq!(a.genes().len(), 60_000);
         assert!(took < std::time::Duration::from_secs(15), "{took:?}");
+    }
+
+    #[test]
+    fn a_programmed_frameshift_keeps_both_frames() {
+        // NC_045512.2: ORF1ab slips back a base at 13,468; ORF1a, another
+        // CDS under the same gene, stops at 13,483.
+        let text = "\
+c\tRefSeq\tgene\t266\t21555\t.\t+\t.\tID=gene-GU280_gp01;Name=ORF1ab;gene_biotype=protein_coding
+c\tRefSeq\tCDS\t266\t13468\t.\t+\t0\tID=cds-YP_009724389.1;Parent=gene-GU280_gp01;Name=YP_009724389.1
+c\tRefSeq\tCDS\t13468\t21555\t.\t+\t0\tID=cds-YP_009724389.1;Parent=gene-GU280_gp01;Name=YP_009724389.1
+c\tRefSeq\tCDS\t266\t13483\t.\t+\t0\tID=cds-YP_009725295.1;Parent=gene-GU280_gp01;Name=YP_009725295.1
+";
+        let bam = contigs(&[("c", 29_903)]);
+        let a = Annotations::from_text("a.gff3", text, Format::Gff3, &bam).unwrap();
+        let g = &a.genes()[0];
+        assert_eq!(g.name, "ORF1ab");
+        let names: Vec<&str> = g.transcripts.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["YP_009724389.1", "YP_009725295.1"]);
+        let ab = &g.transcripts[0];
+        assert_eq!(ab.cds, [(266, 13_468), (13_468, 21_555)]);
+        assert_eq!(g.main, 0);
+        assert_eq!(g.transcripts[1].cds, [(266, 13_483)]);
+        // Codon 4,402 starts on the slipped base, read again.
+        let found = crate::annot::codons(ab, 13_460, 13_475, &mut |_| Some(b'A'));
+        let slipped = found.iter().find(|c| c.number == 4_402).unwrap();
+        assert_eq!(slipped.bases, [13_468, 13_469, 13_470]);
+    }
+
+    #[test]
+    fn a_stop_codon_inside_the_cds_is_not_added_again() {
+        let text = "c1\t.\tmRNA\t100\t300\t.\t+\t.\tID=t\n\
+                   c1\t.\tCDS\t100\t201\t.\t+\t0\tParent=t\n\
+                   c1\t.\tstop_codon\t199\t201\t.\t+\t0\tParent=t\n";
+        let a = gff(text);
+        assert_eq!(a.genes()[0].transcripts[0].cds, [(100, 201)]);
+    }
+
+    #[test]
+    fn prokka_cds_without_parents_are_genes() {
+        let text = "\
+##gff-version 3
+contig_1\tProdigal:002006\tCDS\t334\t1074\t.\t+\t0\tID=PROKKA_00001;gene=dnaA;locus_tag=PROKKA_00001;product=Chromosomal replication initiator
+contig_1\tProdigal:002006\tCDS\t1200\t1500\t.\t-\t0\tID=PROKKA_00002;locus_tag=PROKKA_00002;product=hypothetical protein
+contig_1\tAragorn:001002\ttRNA\t1600\t1680\t.\t+\t.\tID=PROKKA_00003;locus_tag=PROKKA_00003;product=tRNA-Leu(caa)
+##FASTA
+>contig_1
+ACGT
+";
+        let bam = contigs(&[("contig_1", 5_000)]);
+        let a = Annotations::from_text("a.gff3", text, Format::Gff3, &bam).unwrap();
+        let names: Vec<&str> = a.genes().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["dnaA", "PROKKA_00002", "PROKKA_00003"]);
+        let dna_a = &a.genes()[0].transcripts[0];
+        assert_eq!(dna_a.cds, [(334, 1_074)]);
+        assert_eq!(dna_a.phase, Some(0));
+        assert_eq!(a.genes()[1].strand, Strand::Reverse);
+        assert_eq!(a.find("PROKKA_00001"), [0]);
+    }
+
+    #[test]
+    fn ncbi_rnas_of_other_types_belong_to_their_genes() {
+        let text = "\
+c1\tBestRefSeq\tgene\t100\t200\t.\t+\t.\tID=gene-RNY1;Name=RNY1;gene_biotype=misc_RNA
+c1\tBestRefSeq\tY_RNA\t100\t200\t.\t+\t.\tID=rna-NR_004391.1;Parent=gene-RNY1;gene=RNY1
+c1\tBestRefSeq\texon\t100\t200\t.\t+\t.\tID=exon-1;Parent=rna-NR_004391.1
+c1\tBestRefSeq\tgene\t1000\t1100\t.\t+\t.\tID=gene-MIR1;Name=MIR1
+c1\tBestRefSeq\tprimary_transcript\t1000\t1100\t.\t+\t.\tID=rna-NR_1;Parent=gene-MIR1
+c1\tBestRefSeq\texon\t1000\t1100\t.\t+\t.\tParent=rna-NR_1
+c1\tBestRefSeq\tmiRNA\t1020\t1041\t.\t+\t.\tID=rna-MIR1-3p;Parent=rna-NR_1
+c1\tBestRefSeq\texon\t1020\t1041\t.\t+\t.\tParent=rna-MIR1-3p
+";
+        let a = gff(text);
+        let names: Vec<&str> = a.genes().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["RNY1", "MIR1"]);
+        assert_eq!(a.genes()[0].transcripts.len(), 1);
+        assert_eq!(a.genes()[0].transcripts[0].id, "rna-NR_004391.1");
+        assert_eq!(a.genes()[1].transcripts.len(), 2);
+    }
+
+    #[test]
+    fn a_reverse_cds_cut_at_the_contig_end_has_no_known_phase() {
+        let bam = contigs(&[("c1", 500)]);
+        let text = |strand: char| {
+            format!(
+                "c1\t.\tmRNA\t400\t501\t.\t{strand}\t.\tID=t\n\
+                 c1\t.\tCDS\t400\t501\t.\t{strand}\t0\tParent=t\n"
+            )
+        };
+        let phase = |strand| {
+            let a = Annotations::from_text("a.gff3", &text(strand), Format::Gff3, &bam).unwrap();
+            a.genes()[0].transcripts[0].phase
+        };
+        // Its 5' end was cut off: the frame is not known.
+        assert_eq!(phase('-'), None);
+        // Only its 3' end was.
+        assert_eq!(phase('+'), Some(0));
     }
 
     #[test]
