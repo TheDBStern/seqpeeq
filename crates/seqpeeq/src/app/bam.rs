@@ -736,9 +736,11 @@ impl App {
         let contig_matches = matching.len();
         // Gene names after contig names, unless braced (contigs only).
         if let Some(annotations) = doc.source().annotations().filter(|_| !braced) {
-            // All of them, so that what Tab finishes is what they all share.
+            // All of them, so that what Tab finishes is what they all share;
+            // a gene named like a contig once.
+            let mut seen: std::collections::HashSet<&str> = matching.iter().copied().collect();
             for name in annotations.names_starting(typed, usize::MAX) {
-                if !matching.contains(&name) {
+                if seen.insert(name) {
                     matching.push(name);
                 }
             }
@@ -3223,6 +3225,24 @@ c1\t.\tgene\t950\t990\t.\t+\t.\tID=g4;Name=c3
         keys(&mut app, "gZN");
         press(&mut app, KeyCode::Tab);
         assert_eq!(line(&app), "ZNF", "ZNF1… and ZNF2… both start so");
+    }
+
+    #[test]
+    fn tab_over_many_gene_names_is_quick() {
+        let text: String = (1..=20_000)
+            .map(|i| format!("c1\t.\tgene\t1\t9\t.\t+\t.\tID=g{i};Name=G{i}\n"))
+            .collect();
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "many.gff3", &text);
+        settle(&mut app);
+        keys(&mut app, "g");
+        let start = std::time::Instant::now();
+        press(&mut app, KeyCode::Tab);
+        assert!(
+            start.elapsed() < crate::time_budget(200),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

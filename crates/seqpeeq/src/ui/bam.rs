@@ -631,13 +631,14 @@ fn draw_codon(
         let Some(col) = view.col_of(pos).filter(|&c| c < area.width as usize) else {
             continue;
         };
+        // A stop keeps its own red background.
         let (ch, style) = match (i, aa) {
-            (1, b'M') => ('M', palette::START),
+            (1, b'M') => ('M', palette::START.bg(bg)),
             (1, b'*') => ('*', palette::STOP_AA),
-            (1, aa) => (aa as char, palette::AMINO),
-            _ => (' ', Style::new()),
+            (1, aa) => (aa as char, palette::AMINO.bg(bg)),
+            _ => (' ', Style::new().bg(bg)),
         };
-        put(buf, area.x + col as u16, y, ch, style.bg(bg));
+        put(buf, area.x + col as u16, y, ch, style);
     }
 }
 
@@ -1191,14 +1192,22 @@ fn draw_genes(
             }
         }
     }
-    if pack.hidden > 0 {
+    // Those packed into rows a short tab has no room for count too.
+    let dropped: usize = pack
+        .rows
+        .iter()
+        .skip(area.height as usize)
+        .map(Vec::len)
+        .sum();
+    let hidden = pack.hidden + dropped;
+    if hidden > 0 {
         let what = if view.all_transcripts {
             "transcript"
         } else {
             "gene"
         };
-        let s = if pack.hidden == 1 { "" } else { "s" };
-        let text = format!(" +{} {what}{s}", grouped(pack.hidden as u64));
+        let s = if hidden == 1 { "" } else { "s" };
+        let text = format!(" +{} {what}{s}", grouped(hidden as u64));
         let y = area.y + (pack.rows.len() as u16).min(area.height).saturating_sub(1);
         let x = area.right().saturating_sub(text.width() as u16);
         buf.set_stringn(x, y, &text, text.width(), dim());
@@ -2707,6 +2716,46 @@ c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
         assert_eq!(char_at(&terminal, 3, l.frames.y), aa([103, 104, 105]));
         assert_eq!(char_at(&terminal, 4, l.frames.y + 1), aa([104, 105, 106]));
         assert_eq!(char_at(&terminal, 5, l.frames.y + 2), aa([105, 106, 107]));
+    }
+
+    #[test]
+    fn a_stop_keeps_its_red_background() {
+        let view = crate::bam_view::BamView::new(0, 1000, 80);
+        let mut view = view;
+        view.per_col = 1;
+        view.left = 1;
+        let area = Rect::new(0, 0, 80, 1);
+        let mut buf = Buffer::empty(area);
+        draw_codon(&mut buf, area, &view, 0, [1, 2, 3], b'*', false);
+        draw_codon(&mut buf, area, &view, 0, [4, 5, 6], b'M', true);
+        assert_eq!(buf[(1, 0)].symbol(), "*");
+        assert_eq!(Some(buf[(1, 0)].bg), palette::STOP_AA.bg);
+        assert_eq!(buf[(0, 0)].bg, palette::CODON_A, "the rest of the codon");
+        assert_eq!(buf[(4, 0)].bg, palette::CODON_B);
+    }
+
+    #[test]
+    fn genes_the_short_tab_drops_are_counted() {
+        let text: String = (0..3)
+            .map(|i| {
+                format!(
+                    "c1\t.\tgene\t{}\t300\t.\t+\t.\tID=g{i};Name=G{i}\n",
+                    100 + i
+                )
+            })
+            .collect();
+        let (mut app, _dir) = genes_at(101, &text);
+        // A height at which the track keeps one of its three rows.
+        let height = (8..16)
+            .find(|&h| {
+                sized(&mut app, 80, h);
+                layout_of(&app).genes.height == 1
+            })
+            .expect("a height with one gene row");
+        let terminal = render(&app, 80, height);
+        let l = layout_of(&app);
+        let row = &rows(&terminal)[l.genes.y as usize];
+        assert!(row.ends_with("+2 genes"), "{row}");
     }
 
     #[test]
