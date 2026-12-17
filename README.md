@@ -106,7 +106,8 @@ seqpeeq replay seqpeeq-<log-number>.log
 
 Other ways to run it:
 
-- `seqpeeq examples/reads.bam --ref examples/ref.fa` opens a BAM with its reference.
+- `seqpeeq examples/reads.bam --ref examples/ref.fa` opens a BAM with its reference; `--annot genes.gff3` adds gene
+  annotations.
 - `seqpeeq run 'open examples/aln.fa' 'msa delete-cols --cols 1-100' 'msa extract --out trimmed.fa'` runs commands
   with no interface (see [Commands](docs/commands.md)).
 - In the interface, `?` shows the keys for the tab in view, and `:` takes any [command](docs/commands.md).
@@ -167,6 +168,16 @@ Read ticks show mismatches against the reference: ![tan](docs/screens/swatches/t
 See [Keys](docs/keys.md) for how variants are counted.
 
 ![Reads zoomed out with the reference: variants colored, and the counts at the half-and-half SNP](docs/screens/bam-variants.svg)
+
+**Genes and amino acids.** `--annot` attaches gene annotations (GFF3, GTF or BED, plain or gzipped). Genes show
+under the reference, and `t` writes the amino acids along their coding sequences. A click on the coverage row says what
+a variant does there: below, the SNP at `chr1:1,020` turns codon 7 of `alpha` into a stop. `g alpha` goes to a gene.
+
+```sh
+seqpeeq examples/reads.bam --ref examples/ref.fa --annot examples/genes.gff3
+```
+
+![Reads under the example gene alpha, its amino acids, and the readout of a stop-gained SNP](docs/screens/bam-genes.svg)
 
 **Two BAMs stacked.** Opening a second BAM with the same contigs stacks it under the first.
 

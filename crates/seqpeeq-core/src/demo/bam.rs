@@ -81,7 +81,7 @@ fn carries(pos: u64, percent: u64) -> bool {
 }
 
 /// A different base: A↔G, C↔T.
-fn alt(base: u8) -> u8 {
+pub(crate) fn alt(base: u8) -> u8 {
     match base {
         b'A' => b'G',
         b'G' => b'A',

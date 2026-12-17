@@ -156,7 +156,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 
 Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `:CMD -h` gives command details.
 
-`g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name.
+`g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name. With annotations attached, `g` also takes a gene's name or id, or a transcript's (`g BRCA1`), and Tab completes gene names after contig names.
 
 **Read markings and colors:**
 
@@ -226,9 +226,35 @@ still needs at least 3 reads in the sample to be colored.
 a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · clip 0 · depth 30`. `h` and `l` move it
 along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
+**Genes.** `:bam annot FILE` (or `--annot FILE` on the command line) attaches gene annotations: GFF3, GTF or BED
+(BED3 to BED12), plain or gzipped. The file is read once, in the background; contig names match the BAM's with or
+without a `chr` prefix (and `chrM` matches `MT`). Genes show under the reference, one row each, for the gene's main
+transcript: MANE Select, else Ensembl canonical, else the longest coding sequence.
+
+| Mark | Description |
+|---|---|
+| `█` | a coding exon |
+| `▄` | the rest of an exon: UTR, or an exon of a transcript that codes nothing |
+| `─` `›` `‹` | an intron, marked every ten columns with the strand |
+| `+N genes` | genes in view with no row left (at most three rows, ten with `N`) |
+
+`n` hides and shows the track, and `N` shows every transcript instead of each gene's main one. A click on a gene shows
+it on the details line: `ABC · gene:G1 · protein_coding · chr1:101-400 (+) · ABC-201 · 2 exons, 2 CDS`.
+
+**Amino acids.** At one base a column, with a reference attached, `t` writes each codon's amino acid on its middle base,
+alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and
+read the reverse strand for reverse-strand genes. Without annotations, `t` shows the three reading frames of the forward
+strand (`+1`, `+2`, `+3`). Zoomed out, or with no reference, the status line says why there are none.
+
+**Variant effects.** With annotations, the allele counts from a click on the coverage row end with what the most
+common other base does to each transcript there: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
+synonymous change, `p.M1?` for a lost start), or where it falls: `5′UTR`, `3′UTR`, `intron`, `splice` (the first or
+last two bases of an intron) or `exon`. Only the main transcripts are named, or every transcript with `N`; those that
+do not fit are counted (`+2 more`). Indels and changes of several bases in one codon are not translated.
+
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.
 
-- `:bam ref FILE` attaches the reference to every BAM in the stack.
+- `:bam ref FILE` attaches the reference to every BAM in the stack, and `:bam annot FILE` the annotations.
 - `:bam unstack` splits the stack back into tabs, and `:bam stack FILE` stacks the current BAM with another open one.
 
 ## Every file type

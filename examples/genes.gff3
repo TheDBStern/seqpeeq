@@ -1,0 +1,17 @@
+##gff-version 3
+chr1	seqpeeq	gene	951	1260	.	+	.	ID=gene-alpha;Name=alpha;biotype=protein_coding
+chr1	seqpeeq	mRNA	951	1260	.	+	.	ID=alpha-201;Parent=gene-alpha;Name=alpha-201;tag=Ensembl_canonical
+chr1	seqpeeq	exon	951	1260	.	+	.	Parent=alpha-201
+chr1	seqpeeq	CDS	1001	1204	.	+	0	Parent=alpha-201
+chr1	seqpeeq	gene	2001	2600	.	-	.	ID=gene-beta;Name=beta;biotype=protein_coding
+chr1	seqpeeq	mRNA	2001	2600	.	-	.	ID=beta-201;Parent=gene-beta;Name=beta-201;tag=Ensembl_canonical
+chr1	seqpeeq	exon	2001	2600	.	-	.	Parent=beta-201
+chr1	seqpeeq	CDS	2051	2548	.	-	0	Parent=beta-201
+chr1	seqpeeq	gene	7901	9100	.	+	.	ID=gene-gamma;Name=gamma;biotype=protein_coding
+chr1	seqpeeq	mRNA	7901	9100	.	+	.	ID=gamma-201;Parent=gene-gamma;Name=gamma-201;tag=Ensembl_canonical
+chr1	seqpeeq	exon	7901	8060	.	+	.	Parent=gamma-201
+chr1	seqpeeq	exon	8861	9100	.	+	.	Parent=gamma-201
+chr1	seqpeeq	CDS	7951	8060	.	+	0	Parent=gamma-201
+chr1	seqpeeq	CDS	8861	8993	.	+	1	Parent=gamma-201
+chr1	seqpeeq	lnc_RNA	7901	8200	.	+	.	ID=gamma-202;Parent=gene-gamma;Name=gamma-202
+chr1	seqpeeq	exon	7901	8200	.	+	.	Parent=gamma-202
