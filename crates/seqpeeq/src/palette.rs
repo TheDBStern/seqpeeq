@@ -189,6 +189,12 @@ pub fn mark(alphabet: Alphabet, mark: Mark, shades: Option<Shades>, selected: bo
     }
 }
 
+/// The gene track's exons and introns.
+pub const GENE: Color = Color::Indexed(75);
+
+/// A gene's name on the gene track.
+pub const GENE_LABEL: Color = Color::Indexed(252);
+
 #[cfg(test)]
 mod tests {
     use super::*;

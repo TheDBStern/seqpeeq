@@ -136,8 +136,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `s` | other split part |
 | `'` | back |
 | `- + z` | zoom |
-| `F` | toggle filtered |
-| `S` | toggle clips |
+| `F S` | toggle filtered, clips |
 | `C` | min clip length |
 | `click drag` | select reads |
 | `Space` | select |
@@ -146,13 +145,13 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `v v` | select a region |
 | `coords drag` | select a region |
 | `coverage` | click: allele counts |
+| `n N` | genes, all transcripts |
+| `genes` | click: gene details |
 | `e` | export reads |
 | `E` | export reference |
 | `a` | visualize a read |
 | `A` | list its alignments |
-| `S in lists` | search the BAM |
-| `g in lists` | go |
-| `/ in lists` | filter |
+| `lists: S g /` | search, go, filter |
 
 Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `:CMD -h` gives command details.
 

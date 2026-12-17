@@ -248,7 +248,7 @@ impl App {
             let length = contigs[view.contig].length;
             let reads = match stacked.get(&dataset.id) {
                 Some(&reads) => reads,
-                None => ui::bam::bam_layout(body, view).reads,
+                None => ui::bam::bam_layout_of(body, view, doc.source()).reads,
             };
             let (width, height) = (reads.width as usize, reads.height as usize);
             if (view.width, view.height) != (width, height) {
@@ -374,6 +374,20 @@ impl App {
                     .find(|&&m| Some(m) == shown)
                     .unwrap_or(&members[0]);
                 let base_level = self.bams.get(leader).is_some_and(|v| v.per_col == 1);
+                let source = self
+                    .session
+                    .datasets()
+                    .iter()
+                    .find(|d| d.id == *leader)
+                    .and_then(Dataset::bam)
+                    .map(|b| b.source());
+                let tracks = match (self.bams.get(leader), source) {
+                    (Some(view), Some(source)) => {
+                        let pack = ui::bam::gene_pack(view, source);
+                        ui::bam::tracks(view, source, pack.as_ref())
+                    }
+                    _ => ui::bam::Tracks::default(),
+                };
                 let needs: Vec<usize> = members
                     .iter()
                     .map(|m| match self.bams.get(m) {
@@ -381,7 +395,7 @@ impl App {
                         _ => usize::MAX,
                     })
                     .collect();
-                let layout = ui::bam::stack_layout(body, base_level, &needs);
+                let layout = ui::bam::stack_layout(body, base_level, tracks, &needs);
                 (members.clone(), layout)
             })
             .collect()
@@ -678,6 +692,8 @@ impl App {
                 view.hide_clips = !view.hide_clips;
                 view.repack();
             }
+            KeyCode::Char('n') => view.show_genes = !view.show_genes,
+            KeyCode::Char('N') => view.all_transcripts = !view.all_transcripts,
             KeyCode::Char(' ') => {
                 if let Some(read) = view.cursor_read().map(ReadId::of) {
                     view.select(read);
@@ -1153,9 +1169,11 @@ impl App {
                 let i = members.iter().position(|&m| m == id).unwrap_or(0);
                 layout.member(i)
             }
-            None => ui::bam::bam_layout(body, view),
+            None => ui::bam::bam_layout_of(body, view, &source),
         };
-        let hit = ui::bam::bam_hit(&layout, view, contig, mouse.column, mouse.row);
+        let pack = ui::bam::gene_pack(view, &source);
+        let genes = pack.as_ref().zip(source.annotations().map(|a| &**a));
+        let hit = ui::bam::bam_hit(&layout, view, contig, genes, mouse.column, mouse.row);
         let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
         let sideways = layout.strip.contains(at) || layout.ruler.contains(at);
         match mouse.kind {
@@ -1167,7 +1185,16 @@ impl App {
                 self.bam_drag = None;
                 self.ruler_drag = None;
                 view.readout = false;
+                view.gene_details = None;
                 match hit {
+                    BamHit::Gene {
+                        gene,
+                        transcript,
+                        pos,
+                    } if button == MouseButton::Left => {
+                        view.cursor = pos;
+                        view.gene_details = Some((gene, transcript));
+                    }
                     BamHit::Strip(pos) if button == MouseButton::Left => {
                         view.go(view.contig, pos, length);
                     }
@@ -1493,6 +1520,49 @@ pub(crate) mod tests {
         let path = dir.join(name);
         std::fs::write(&path, text).unwrap();
         app.enqueue(Command::Bam(BamCmd::Annot { file: path }));
+    }
+
+    /// The fixture at base level from 101 with `ONE_GENE`, on 80 x 14.
+    fn one_gene_app() -> (App, TempDir) {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        settle(&mut app);
+        (app, dir)
+    }
+
+    #[test]
+    fn n_hides_and_shows_the_track() {
+        let (mut app, _dir) = one_gene_app();
+        assert_eq!(layout_of(&mut app).genes.height, 1);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(!view(&app).show_genes);
+        assert_eq!(layout_of(&mut app).genes.height, 0);
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(layout_of(&mut app).genes.height, 1);
+    }
+
+    #[test]
+    #[allow(non_snake_case)]
+    fn N_expands_transcripts() {
+        let (mut app, _dir) = one_gene_app();
+        press(&mut app, KeyCode::Char('N'));
+        assert!(view(&app).all_transcripts);
+        press(&mut app, KeyCode::Char('N'));
+        assert!(!view(&app).all_transcripts);
+    }
+
+    #[test]
+    fn clicking_a_gene_shows_its_details() {
+        let (mut app, _dir) = one_gene_app();
+        let genes = layout_of(&mut app).genes;
+        click(&mut app, (genes.x + 20, genes.y));
+        assert_eq!(view(&app).gene_details, Some((0, 0)));
+        assert!(!view(&app).readout);
+        // A click elsewhere clears it.
+        let coverage = layout_of(&mut app).coverage;
+        click(&mut app, (coverage.x + 20, coverage.y));
+        assert_eq!(view(&app).gene_details, None);
+        assert!(view(&app).readout);
     }
 
     #[test]
@@ -2087,7 +2157,7 @@ pub(crate) mod tests {
     }
 
     use crate::bam_view::ReadId;
-    use crate::ui::bam::{BamLayout, bam_layout};
+    use crate::ui::bam::BamLayout;
     use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::{Rect, Size};
 
@@ -2116,7 +2186,8 @@ pub(crate) mod tests {
         settle(app);
         app.status.clear();
         let body = crate::ui::regions(app, Rect::new(0, 0, 80, 14)).body;
-        bam_layout(body, view(app))
+        let source = app.bam().unwrap().1.source().clone();
+        crate::ui::bam::bam_layout_of(body, view(app), &source)
     }
 
     /// The fixture, zoomed to 2 bases a column from 101, on 80 x 14.

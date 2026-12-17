@@ -803,8 +803,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("s", "other split part"),
     ("'", "back"),
     ("- + z", "zoom"),
-    ("F", "toggle filtered"),
-    ("S", "toggle clips"),
+    ("F S", "toggle filtered, clips"),
     ("C", "min clip length"),
     ("click drag", "select reads"),
     ("Space", "select"),
@@ -813,13 +812,13 @@ const HELP_BAM: &[HelpRow] = &[
     ("v v", "select a region"),
     ("coords drag", "select a region"),
     ("coverage", "click: allele counts"),
+    ("n N", "genes, all transcripts"),
+    ("genes", "click: gene details"),
     ("e", "export reads"),
     ("E", "export reference"),
     ("a", "visualize a read"),
     ("A", "list its alignments"),
-    ("S in lists", "search the BAM"),
-    ("g in lists", "go"),
-    ("/ in lists", "filter"),
+    ("lists: S g /", "search, go, filter"),
 ];
 
 const HELP_BAM_COMMANDS: &str = "bam stack unstack ref annot export-region export-reads export-ref";
@@ -2809,6 +2808,16 @@ pub(crate) mod tests {
         assert!(HELP_TREE.contains(&(":tree link", "Tab completes MSA name")));
         for (key, _) in HELP_SHARED.iter().chain(HELP_ALIGNMENT).chain(HELP_BAM) {
             assert!(!key.contains("Tab in"), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn the_bam_help_has_the_gene_keys() {
+        for row in [
+            ("n N", "genes, all transcripts"),
+            ("genes", "click: gene details"),
+        ] {
+            assert!(HELP_BAM.contains(&row), "{row:?}");
         }
     }
 

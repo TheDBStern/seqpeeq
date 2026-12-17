@@ -7,12 +7,14 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::bam::{Contig, Coverage, Edit, MIN_CLIP, Piece, Read, Tally, grouped};
+use seqpeeq_core::annot::{Annotations, Gene, Strand};
+use seqpeeq_core::bam::{BamSource, Contig, Coverage, Edit, MIN_CLIP, Piece, Read, Tally, grouped};
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Mode};
 use crate::bam_view::{
-    BamView, ContigList, ContigSort, Loaded, READS_WIDTH, ReadId, details, read_kind,
+    BamView, ContigList, ContigSort, GenePack, Loaded, READS_WIDTH, ReadId, details, pack_genes,
+    read_kind,
 };
 use crate::palette;
 
@@ -23,6 +25,10 @@ pub struct BamLayout {
     pub ruler: Rect,
     /// Only at a base a column.
     pub reference: Rect,
+    /// Three reading frames' amino acids, without annotations.
+    pub frames: Rect,
+    /// The gene track.
+    pub genes: Rect,
     pub coverage: Rect,
     pub reads: Rect,
     pub details: Rect,
@@ -31,19 +37,79 @@ pub struct BamLayout {
 /// The rows the coverage track takes when there is room.
 pub const COVERAGE_ROWS: u16 = 4;
 
+/// The rows of the tracks a view may add: the gene track's, and the three
+/// frames'.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Tracks {
+    pub genes: u16,
+    pub frames: u16,
+}
+
+/// The gene track's transcripts, when it is shown.
+pub fn gene_pack(view: &BamView, source: &BamSource) -> Option<GenePack> {
+    let annotations = source.annotations().filter(|_| view.show_genes)?;
+    let length = source.contigs()[view.contig].length;
+    Some(pack_genes(view, annotations, length))
+}
+
+/// The tracks' rows: the gene track's (at least one while it is shown,
+/// so the reads keep still as genes come and go), and three frames' at a
+/// base a column with `t` on, a reference and no annotations.
+pub fn tracks(view: &BamView, source: &BamSource, pack: Option<&GenePack>) -> Tracks {
+    let genes = pack.map_or(0, |p| p.rows.len().max(1) as u16);
+    let frames = view.amino
+        && view.per_col == 1
+        && source.annotations().is_none()
+        && source.reference().is_some();
+    Tracks {
+        genes,
+        frames: if frames { 3 } else { 0 },
+    }
+}
+
+/// The layout of a BAM on its own, with its tracks.
+pub fn bam_layout_of(area: Rect, view: &BamView, source: &BamSource) -> BamLayout {
+    let pack = gene_pack(view, source);
+    bam_layout(area, view, tracks(view, source, pack.as_ref()))
+}
+
+/// Give rows up from `rows` in `order` (a part, and the rows it keeps),
+/// one at a time, until they take at most `room`.
+fn give_up(rows: &mut [u16], order: &[(usize, u16)], room: u16) {
+    for &(part, keeps) in order {
+        while rows.iter().sum::<u16>() > room && rows[part] > keeps {
+            rows[part] -= 1;
+        }
+    }
+}
+
 /// Lay the tab out in `area`. When it is short, rows go in this order
 /// until the reads keep one: the coverage track's rows past its first,
-/// the details, the reference, the strip, the ruler, the coverage.
-pub fn bam_layout(area: Rect, view: &BamView) -> BamLayout {
-    // strip, ruler, reference, coverage, details
-    let mut keep = [true, true, view.per_col == 1, true, true];
-    let kept = |keep: &[bool; 5]| keep.iter().filter(|&&k| k).count() as u16;
-    for i in [4, 2, 0, 1, 3] {
-        if kept(&keep) < area.height {
-            break;
-        }
-        keep[i] = false;
-    }
+/// the gene track's past its first, the details, the frames, the gene
+/// track, the reference, the strip, the ruler, the coverage.
+pub fn bam_layout(area: Rect, view: &BamView, tracks: Tracks) -> BamLayout {
+    // strip, ruler, reference, frames, genes, coverage, details
+    let mut rows = [
+        1,
+        1,
+        u16::from(view.per_col == 1),
+        tracks.frames,
+        tracks.genes,
+        COVERAGE_ROWS,
+        1,
+    ];
+    let order = [
+        (5, 1),
+        (4, 1),
+        (6, 0),
+        (3, 0),
+        (4, 0),
+        (2, 0),
+        (0, 0),
+        (1, 0),
+        (5, 0),
+    ];
+    give_up(&mut rows, &order, area.height.saturating_sub(1));
     let mut y = area.y;
     let mut take = |height: u16| {
         let height = height.min(area.bottom().saturating_sub(y));
@@ -51,22 +117,20 @@ pub fn bam_layout(area: Rect, view: &BamView) -> BamLayout {
         y += height;
         rect
     };
-    let tall = if keep[3] {
-        let spare = area.height.saturating_sub(kept(&keep) + 1);
-        spare.min(COVERAGE_ROWS - 1)
-    } else {
-        0
-    };
-    let strip = take(u16::from(keep[0]));
-    let ruler = take(u16::from(keep[1]));
-    let reference = take(u16::from(keep[2]));
-    let coverage = take(u16::from(keep[3]) + tall);
-    let reads = take(area.height.saturating_sub(kept(&keep) + tall));
-    let details = take(u16::from(keep[4]));
+    let strip = take(rows[0]);
+    let ruler = take(rows[1]);
+    let reference = take(rows[2]);
+    let frames = take(rows[3]);
+    let genes = take(rows[4]);
+    let coverage = take(rows[5]);
+    let reads = take(area.height.saturating_sub(rows.iter().sum()));
+    let details = take(rows[6]);
     BamLayout {
         strip,
         ruler,
         reference,
+        frames,
+        genes,
         coverage,
         reads,
         details,
@@ -89,6 +153,8 @@ pub struct StackLayout {
     pub strip: Rect,
     pub ruler: Rect,
     pub reference: Rect,
+    pub frames: Rect,
+    pub genes: Rect,
     pub details: Rect,
     pub members: Vec<MemberRows>,
 }
@@ -101,6 +167,8 @@ impl StackLayout {
             strip: self.strip,
             ruler: self.ruler,
             reference: self.reference,
+            frames: self.frames,
+            genes: self.genes,
             coverage: self.members[i].coverage,
             reads: self.members[i].reads,
             details: self.details,
@@ -109,29 +177,38 @@ impl StackLayout {
 }
 
 /// Lay a stack out in `area`, `needs` being the rows of reads each BAM
-/// has (`usize::MAX` while unknown). The shared strip, ruler and
-/// reference (at a base a column) go on top and the details at the
-/// bottom; each BAM has a name line, a coverage row and at least one row
-/// of reads. When that does not fit, rows go in this order: the details,
+/// has (`usize::MAX` while unknown). The shared strip, ruler, reference
+/// (at a base a column), frames and gene track go on top and the details
+/// at the bottom; each BAM has a name line, a coverage row and at least
+/// one row of reads. When that does not fit, rows go in this order: the
+/// gene track's past its first, the details, the frames, the gene track,
 /// the reference, the strip, the ruler, then every coverage row. Rows to
 /// spare go first to the coverage tracks, alike, up to
 /// [`COVERAGE_ROWS`] each; the rest to the BAMs whose reads need them.
-pub fn stack_layout(area: Rect, base_level: bool, needs: &[usize]) -> StackLayout {
+pub fn stack_layout(area: Rect, base_level: bool, tracks: Tracks, needs: &[usize]) -> StackLayout {
     let n = needs.len() as u16;
-    // strip, ruler, reference, details, coverage
-    let mut keep = [true, true, base_level, true, true];
-    let least = |keep: &[bool; 5]| {
-        let shared = keep[..4].iter().filter(|&&k| k).count() as u16;
-        shared + n * (2 + u16::from(keep[4]))
-    };
-    for i in [3, 2, 0, 1, 4] {
-        if least(&keep) <= area.height {
-            break;
-        }
-        keep[i] = false;
+    // strip, ruler, reference, frames, genes, details, and each BAM's
+    // coverage row (all of them, as one)
+    let mut rows = [
+        1,
+        1,
+        u16::from(base_level),
+        tracks.frames,
+        tracks.genes,
+        1,
+        n,
+    ];
+    let order = [(4, 1), (5, 0), (3, 0), (4, 0), (2, 0), (0, 0), (1, 0)];
+    // Each BAM's name line and a row of reads are kept; the coverage rows
+    // go all together, last.
+    let room = area.height.saturating_sub(2 * n);
+    give_up(&mut rows, &order, room);
+    if rows.iter().sum::<u16>() > room {
+        rows[6] = 0;
     }
-    let mut spare = area.height.saturating_sub(least(&keep));
-    let tall = if keep[4] && n > 0 {
+    let coverage = rows[6] > 0;
+    let mut spare = area.height.saturating_sub(rows.iter().sum::<u16>() + 2 * n);
+    let tall = if coverage && n > 0 {
         (spare / n).min(COVERAGE_ROWS - 1)
     } else {
         0
@@ -147,22 +224,26 @@ pub fn stack_layout(area: Rect, base_level: bool, needs: &[usize]) -> StackLayou
         y += height;
         rect
     };
-    let strip = take(u16::from(keep[0]));
-    let ruler = take(u16::from(keep[1]));
-    let reference = take(u16::from(keep[2]));
+    let strip = take(rows[0]);
+    let ruler = take(rows[1]);
+    let reference = take(rows[2]);
+    let frames = take(rows[3]);
+    let genes = take(rows[4]);
     let members = extra
         .iter()
         .map(|&more| MemberRows {
             name: take(1),
-            coverage: take(u16::from(keep[4]) + tall),
+            coverage: take(u16::from(coverage) + tall),
             reads: take(1 + more as u16),
         })
         .collect();
-    let details = take(u16::from(keep[3]));
+    let details = take(rows[5]);
     StackLayout {
         strip,
         ruler,
         reference,
+        frames,
+        genes,
         details,
         members,
     }
@@ -273,6 +354,13 @@ pub enum BamHit {
         col: usize,
         row: usize,
     },
+    /// A transcript on the gene track, by gene and transcript index, at the
+    /// first position of a column.
+    Gene {
+        gene: usize,
+        transcript: usize,
+        pos: u64,
+    },
     Nothing,
 }
 
@@ -280,6 +368,7 @@ pub fn bam_hit(
     layout: &BamLayout,
     view: &BamView,
     contig: &Contig,
+    pack: Option<(&GenePack, &Annotations)>,
     column: u16,
     row: u16,
 ) -> BamHit {
@@ -293,6 +382,24 @@ pub fn bam_hit(
     let past_end = view.span_of(col).0 > contig.length;
     if layout.coverage.contains(at) && !past_end {
         return BamHit::Coverage(view.span_of(col).0);
+    }
+    if layout.genes.contains(at)
+        && let Some((pack, annotations)) = pack
+    {
+        let (a, b) = view.span_of(col);
+        let row = pack.rows.get(usize::from(row - layout.genes.y));
+        let found = row.into_iter().flatten().find(|&&(g, t)| {
+            let t = &annotations.genes()[g].transcripts[t];
+            t.start <= b && t.end >= a
+        });
+        return match found {
+            Some(&(gene, transcript)) => BamHit::Gene {
+                gene,
+                transcript,
+                pos: a,
+            },
+            None => BamHit::Nothing,
+        };
     }
     for band in [layout.ruler, layout.reference] {
         if band.contains(at) && !past_end {
@@ -493,13 +600,15 @@ pub fn draw_bam(frame: &mut Frame, app: &App, area: Rect) {
     };
     let source = doc.source();
     let length = source.contigs()[view.contig].length;
-    let layout = bam_layout(area, view);
+    let pack = gene_pack(view, source);
+    let layout = bam_layout(area, view, tracks(view, source, pack.as_ref()));
     let pass = app.passes.get(&(dataset.id, view.contig));
     let buf = frame.buffer_mut();
     draw_strip(buf, layout.strip, view, source, pass);
     draw_ruler(buf, layout.ruler, view, length);
     let bases = bases_shown(view, length);
     draw_reference(buf, layout.reference, view, length, &bases);
+    draw_genes(buf, layout.genes, view, source, pack.as_ref());
     draw_coverage(buf, layout.coverage, view, source, pass);
     draw_reads(buf, layout.reads, view, length, &bases);
     draw_details(buf, layout.details, view, source);
@@ -528,8 +637,10 @@ pub fn draw_stack(frame: &mut Frame, app: &App, members: &[u64], area: Rect) {
             None => usize::MAX,
         })
         .collect();
-    let layout = stack_layout(area, view.per_col == 1, &needs);
     let source = doc.source();
+    let pack = gene_pack(view, source);
+    let tracks = tracks(view, source, pack.as_ref());
+    let layout = stack_layout(area, view.per_col == 1, tracks, &needs);
     let length = source.contigs()[view.contig].length;
     let pass = app.passes.get(&(dataset.id, view.contig));
     let buf = frame.buffer_mut();
@@ -537,6 +648,7 @@ pub fn draw_stack(frame: &mut Frame, app: &App, members: &[u64], area: Rect) {
     draw_ruler(buf, layout.ruler, view, length);
     let bases = bases_shown(view, length);
     draw_reference(buf, layout.reference, view, length, &bases);
+    draw_genes(buf, layout.genes, view, source, pack.as_ref());
     let mut focused_reads = layout.ruler;
     for ((member, doc, member_view), rows) in shown.iter().zip(&layout.members) {
         let focused = member.id == dataset.id;
@@ -790,6 +902,128 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     )
 }
 
+/// The details line for a gene clicked on the track: the gene, then the
+/// transcript.
+pub fn gene_text(gene: &Gene, t: usize, contig: &Contig) -> String {
+    let transcript = &gene.transcripts[t];
+    let strand = match gene.strand {
+        Strand::Forward => "+",
+        Strand::Reverse => "−",
+        Strand::Unknown => ".",
+    };
+    let plural = |n: usize, what: &str| {
+        if n == 1 || what == "CDS" {
+            format!("{n} {what}")
+        } else {
+            format!("{n} {what}s")
+        }
+    };
+    let mut parts = vec![gene.name.clone()];
+    if gene.id != gene.name {
+        parts.push(gene.id.clone());
+    }
+    parts.extend(gene.biotype.clone());
+    parts.push(format!(
+        "{}:{}-{} ({strand})",
+        contig.name,
+        grouped(gene.start),
+        grouped(gene.end)
+    ));
+    parts.push(transcript.name.clone());
+    let mut shape = plural(transcript.exons.len(), "exon");
+    if !transcript.cds.is_empty() {
+        shape.push_str(&format!(", {}", plural(transcript.cds.len(), "CDS")));
+    }
+    parts.push(shape);
+    parts.join(" · ")
+}
+
+/// The gene track: each transcript packed into its row, as blocks for its
+/// coding sequence (`█`), lower blocks for the rest of its exons (`▄`) and
+/// a line for its introns, marked with its strand every ten columns; its
+/// name on its left when there is room. The last row ends with a count of
+/// those that did not fit.
+fn draw_genes(
+    buf: &mut Buffer,
+    area: Rect,
+    view: &BamView,
+    source: &BamSource,
+    pack: Option<&GenePack>,
+) {
+    let (Some(pack), Some(annotations)) = (pack, source.annotations()) else {
+        return;
+    };
+    if area.height == 0 {
+        return;
+    }
+    let length = source.contigs()[view.contig].length;
+    let cols = (area.width as usize).min(view.cols() as usize);
+    let style = Style::new().fg(palette::GENE);
+    for (r, row) in pack.rows.iter().enumerate().take(area.height as usize) {
+        let y = area.y + r as u16;
+        for &(g, t) in row {
+            let gene = &annotations.genes()[g];
+            let transcript = &gene.transcripts[t];
+            let mut first = None;
+            for col in 0..cols {
+                let (a, b) = view.span_of(col);
+                if a > length || transcript.end < a || transcript.start > b {
+                    continue;
+                }
+                first.get_or_insert(col);
+                let touches = |spans: &[(u64, u64)]| {
+                    let i = spans.partition_point(|&(_, e)| e < a);
+                    spans.get(i).is_some_and(|&(s, _)| s <= b)
+                };
+                let ch = if touches(&transcript.cds) {
+                    '█'
+                } else if touches(&transcript.exons) {
+                    '▄'
+                } else if col % 10 == 0 {
+                    match transcript.strand {
+                        Strand::Forward => '›',
+                        Strand::Reverse => '‹',
+                        Strand::Unknown => '─',
+                    }
+                } else {
+                    '─'
+                };
+                put(buf, area.x + col as u16, y, ch, style);
+            }
+            // The name, on the left when there is room.
+            let name = match view.all_transcripts {
+                true => &transcript.name,
+                false => &gene.name,
+            };
+            let width = name.width();
+            if let Some(first) = first.filter(|&f| f > width) {
+                let (start, _) = view.span_of(first);
+                if start <= transcript.start {
+                    buf.set_stringn(
+                        area.x + (first - width - 1) as u16,
+                        y,
+                        name,
+                        width,
+                        Style::new().fg(palette::GENE_LABEL),
+                    );
+                }
+            }
+        }
+    }
+    if pack.hidden > 0 {
+        let what = if view.all_transcripts {
+            "transcript"
+        } else {
+            "gene"
+        };
+        let s = if pack.hidden == 1 { "" } else { "s" };
+        let text = format!(" +{} {what}{s}", grouped(pack.hidden as u64));
+        let y = area.y + (pack.rows.len() as u16).min(area.height).saturating_sub(1);
+        let x = area.right().saturating_sub(text.width() as u16);
+        buf.set_stringn(x, y, &text, text.width(), dim());
+    }
+}
+
 /// The details line: the read under the cursor.
 fn draw_details(
     buf: &mut Buffer,
@@ -797,7 +1031,22 @@ fn draw_details(
     view: &BamView,
     source: &seqpeeq_core::bam::BamSource,
 ) {
-    if area.height > 0 && view.readout {
+    let gene = view.gene_details.and_then(|(g, t)| {
+        let gene = source.annotations()?.genes().get(g)?;
+        (t < gene.transcripts.len()).then_some((gene, t))
+    });
+    if area.height > 0
+        && let Some((gene, t)) = gene
+    {
+        let contig = &source.contigs()[view.contig];
+        buf.set_stringn(
+            area.x,
+            area.y,
+            gene_text(gene, t, contig),
+            area.width as usize,
+            Style::new(),
+        );
+    } else if area.height > 0 && view.readout {
         let contig = &source.contigs()[view.contig];
         buf.set_stringn(
             area.x,
@@ -1306,8 +1555,10 @@ mod tests {
 
     /// The BAM tab's layout on an 80 x 14 screen.
     fn layout_of(app: &App) -> BamLayout {
-        let body = crate::ui::regions(app, Rect::new(0, 0, 80, 14)).body;
-        bam_layout(body, app.bams.get(&id(app)).unwrap())
+        let screen = Rect::new(0, 0, app.screen.width, app.screen.height);
+        let body = crate::ui::regions(app, screen).body;
+        let (_, doc, view) = app.bam().unwrap();
+        bam_layout_of(body, view, doc.source())
     }
 
     #[test]
@@ -1961,10 +2212,10 @@ mod tests {
     #[test]
     fn small_areas_drop_the_details_before_the_reads() {
         let view = crate::bam_view::BamView::new(0, 1000, 80);
-        let layout = bam_layout(Rect::new(0, 0, 80, 3), &view);
+        let layout = bam_layout(Rect::new(0, 0, 80, 3), &view, Tracks::default());
         assert!(layout.reads.height >= 1);
         assert_eq!(layout.details.height, 0);
-        let layout = bam_layout(Rect::new(0, 0, 80, 10), &view);
+        let layout = bam_layout(Rect::new(0, 0, 80, 10), &view, Tracks::default());
         assert_eq!(
             [
                 layout.strip,
@@ -1984,7 +2235,7 @@ mod tests {
     fn the_coverage_track_gives_up_its_extra_rows_first() {
         let view = crate::bam_view::BamView::new(0, 1000, 80);
         let heights = |h: u16| {
-            let l = bam_layout(Rect::new(0, 0, 80, h), &view);
+            let l = bam_layout(Rect::new(0, 0, 80, h), &view, Tracks::default());
             [l.strip, l.ruler, l.coverage, l.reads, l.details].map(|r| r.height)
         };
         assert_eq!(heights(40), [1, 1, 4, 33, 1]);
@@ -1992,6 +2243,186 @@ mod tests {
         assert_eq!(heights(6), [1, 1, 2, 1, 1]);
         assert_eq!(heights(5), [1, 1, 1, 1, 1]);
         assert_eq!(heights(4), [1, 1, 1, 1, 0]);
+    }
+
+    #[test]
+    fn the_track_sits_under_the_reference() {
+        let mut view = crate::bam_view::BamView::new(0, 1000, 80);
+        view.per_col = 1;
+        let genes = Tracks {
+            genes: 2,
+            frames: 0,
+        };
+        let l = bam_layout(Rect::new(0, 0, 80, 20), &view, genes);
+        assert_eq!((l.reference.y, l.genes.y, l.genes.height), (2, 3, 2));
+        assert_eq!((l.frames.height, l.coverage.y), (0, 5));
+        let frames = Tracks {
+            genes: 0,
+            frames: 3,
+        };
+        let l = bam_layout(Rect::new(0, 0, 80, 20), &view, frames);
+        assert_eq!((l.frames.y, l.frames.height, l.coverage.y), (3, 3, 6));
+    }
+
+    #[test]
+    fn a_short_tab_drops_gene_rows_before_reads() {
+        let mut view = crate::bam_view::BamView::new(0, 1000, 80);
+        view.per_col = 1;
+        let tracks = Tracks {
+            genes: 3,
+            frames: 0,
+        };
+        let heights = |h: u16| {
+            let l = bam_layout(Rect::new(0, 0, 80, h), &view, tracks);
+            [
+                l.strip,
+                l.ruler,
+                l.reference,
+                l.genes,
+                l.coverage,
+                l.reads,
+                l.details,
+            ]
+            .map(|r| r.height)
+        };
+        assert_eq!(heights(20), [1, 1, 1, 3, 4, 9, 1]);
+        assert_eq!(heights(12), [1, 1, 1, 3, 4, 1, 1]);
+        assert_eq!(heights(11), [1, 1, 1, 3, 3, 1, 1]);
+        assert_eq!(heights(9), [1, 1, 1, 3, 1, 1, 1]);
+        assert_eq!(heights(8), [1, 1, 1, 2, 1, 1, 1]);
+        assert_eq!(heights(7), [1, 1, 1, 1, 1, 1, 1]);
+        assert_eq!(heights(6), [1, 1, 1, 1, 1, 1, 0]);
+        assert_eq!(heights(5), [1, 1, 1, 0, 1, 1, 0]);
+        assert_eq!(heights(4), [1, 1, 0, 0, 1, 1, 0]);
+    }
+
+    #[test]
+    fn a_stack_shares_its_gene_rows() {
+        let area = Rect::new(0, 0, 80, 30);
+        let tracks = Tracks {
+            genes: 2,
+            frames: 0,
+        };
+        let l = stack_layout(area, true, tracks, &[5, 5]);
+        assert_eq!((l.reference.y, l.genes.y, l.genes.height), (2, 3, 2));
+        assert_eq!(l.members[0].name.y, 5);
+        assert_eq!(l.member(1).genes, l.genes);
+        assert_fits(&l, area);
+    }
+
+    /// A GFF3 over the fixture's c1: ABC forward with an intron, two
+    /// transcripts (the second with no coding part), and XYZ reverse.
+    const GENES: &str = "\
+c1\t.\tgene\t101\t400\t.\t+\t.\tID=gene:G1;Name=ABC;biotype=protein_coding
+c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=T1;Parent=gene:G1;Name=ABC-201;tag=Ensembl_canonical
+c1\t.\texon\t101\t130\t.\t+\t.\tParent=T1
+c1\t.\texon\t161\t400\t.\t+\t.\tParent=T1
+c1\t.\tCDS\t111\t130\t.\t+\t0\tParent=T1
+c1\t.\tCDS\t161\t390\t.\t+\t1\tParent=T1
+c1\t.\tmRNA\t101\t200\t.\t+\t.\tID=T2;Parent=gene:G1;Name=ABC-202
+c1\t.\texon\t101\t200\t.\t+\t.\tParent=T2
+c1\t.\tgene\t140\t175\t.\t-\t.\tID=gene:G2;Name=XYZ
+c1\t.\tmRNA\t140\t175\t.\t-\t.\tID=T3;Parent=gene:G2;Name=XYZ-201
+c1\t.\texon\t140\t175\t.\t-\t.\tParent=T3
+c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
+";
+
+    /// The fixture at base level from `pos` on c1 with `GENES` (and the
+    /// reference), on an 80 x 16 screen.
+    fn genes_at(pos: u64, text: &str) -> (App, TempDir) {
+        let (mut app, dir) = bam_at(pos, true);
+        crate::app::bam::tests::annotate(&mut app, dir.path(), "genes.gff3", text);
+        settle(&mut app);
+        sized(&mut app, 80, 16);
+        base_level_at(&mut app, pos);
+        (app, dir)
+    }
+
+    #[test]
+    fn gene_track_collapsed() {
+        let (app, _dir) = genes_at(101, GENES);
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        assert_eq!(l.genes.height, 2);
+        let screen = rows(&terminal);
+        let abc = &screen[l.genes.y as usize];
+        // 101-110 UTR, 111-130 CDS, then the intron to 160.
+        assert!(
+            abc.starts_with(&format!("{}{}›──", "▄".repeat(10), "█".repeat(20))),
+            "{abc}"
+        );
+        assert!(abc.contains('›'), "{abc}");
+        let xyz = &screen[l.genes.y as usize + 1];
+        assert!(xyz.contains("XYZ "), "{xyz}");
+    }
+
+    #[test]
+    fn gene_track_expanded() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().all_transcripts = true;
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        assert_eq!(l.genes.height, 3);
+    }
+
+    #[test]
+    fn gene_track_zoomed_out() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.per_col = 20;
+        view.left = 1;
+        view.repack();
+        settle(&mut app);
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        let abc = &rows(&terminal)[l.genes.y as usize];
+        // Columns of 20: 101-120 has CDS; 381-400 has CDS and UTR.
+        assert_eq!(abc.chars().nth(5), Some('█'), "{abc}");
+        assert_eq!(abc.chars().nth(19), Some('█'), "{abc}");
+        assert!(abc.starts_with(" ABC █"), "{abc}");
+    }
+
+    #[test]
+    fn gene_track_overflow() {
+        let text: String = (0..10)
+            .map(|i| {
+                format!(
+                    "c1\t.\tgene\t{}\t300\t.\t+\t.\tID=g{i};Name=G{i}\n",
+                    100 + i
+                )
+            })
+            .collect();
+        let (app, _dir) = genes_at(101, &text);
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        assert_eq!(l.genes.height, 3);
+        let last = &rows(&terminal)[l.genes.bottom() as usize - 1];
+        assert!(last.ends_with("+7 genes"), "{last}");
+    }
+
+    #[test]
+    fn the_details_line_describes_a_clicked_gene() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().gene_details = Some((0, 0));
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        assert_eq!(
+            rows(&terminal)[l.details.y as usize],
+            "ABC · gene:G1 · protein_coding · c1:101-400 (+) · ABC-201 · 2 exons, 2 CDS"
+        );
+        let (_, doc, view) = app.bam().unwrap();
+        let a = doc.source().annotations().unwrap();
+        assert_eq!(
+            gene_text(&a.genes()[1], 0, &doc.source().contigs()[view.contig]),
+            "XYZ · gene:G2 · c1:140-175 (−) · XYZ-201 · 1 exon, 1 CDS"
+        );
     }
 
     #[test]
@@ -2206,7 +2637,7 @@ mod tests {
     /// Every rect of `l` lies inside `area`, and the members' rows do not
     /// overlap one another or the shared rows.
     fn assert_fits(l: &StackLayout, area: Rect) {
-        let mut rects = vec![l.strip, l.ruler, l.reference, l.details];
+        let mut rects = vec![l.strip, l.ruler, l.reference, l.frames, l.genes, l.details];
         for m in &l.members {
             rects.extend([m.name, m.coverage, m.reads]);
         }
@@ -2226,7 +2657,7 @@ mod tests {
     fn a_stack_shares_rows_out_by_need() {
         // Each BAM's coverage track takes its three extra rows first.
         let area = Rect::new(0, 0, 80, 26);
-        let l = stack_layout(area, true, &[30, 2]);
+        let l = stack_layout(area, true, Tracks::default(), &[30, 2]);
         assert_eq!(
             (l.strip.y, l.ruler.y, l.reference.y, l.details.y),
             (0, 1, 2, 25)
@@ -2239,19 +2670,19 @@ mod tests {
         assert_fits(&l, area);
 
         let area = Rect::new(0, 0, 80, 29);
-        let l = stack_layout(area, true, &[usize::MAX, usize::MAX, 1]);
+        let l = stack_layout(area, true, Tracks::default(), &[usize::MAX, usize::MAX, 1]);
         assert_eq!(reads_heights(&l), [5, 4, 1]);
         assert_fits(&l, area);
 
         // Rows left once every need is met go to the BAMs with more than
         // one row of reads; a one-row BAM keeps its one row.
-        let l = stack_layout(area, true, &[2, 2, 1]);
+        let l = stack_layout(area, true, Tracks::default(), &[2, 2, 1]);
         assert_eq!(reads_heights(&l), [5, 4, 1]);
         assert_fits(&l, area);
 
         // With none, they are split evenly.
         let area = Rect::new(0, 0, 80, 26);
-        let l = stack_layout(area, false, &[1, 1]);
+        let l = stack_layout(area, false, Tracks::default(), &[1, 1]);
         assert_eq!(l.reference.height, 0);
         assert_eq!(reads_heights(&l), [7, 6]);
         assert_fits(&l, area);
@@ -2270,7 +2701,7 @@ mod tests {
     #[test]
     fn a_stack_shares_out_the_extra_coverage_rows_evenly() {
         let area = Rect::new(0, 0, 80, 20);
-        let l = stack_layout(area, true, &[usize::MAX; 3]);
+        let l = stack_layout(area, true, Tracks::default(), &[usize::MAX; 3]);
         assert!(l.members.iter().all(|m| m.coverage.height == 3), "{l:?}");
         assert_eq!(reads_heights(&l), [2, 1, 1]);
         assert_fits(&l, area);
@@ -2280,7 +2711,7 @@ mod tests {
     fn a_short_stack_drops_shared_rows_then_coverage() {
         let unknown = [usize::MAX; 3];
         let area = Rect::new(0, 0, 80, 13);
-        let l = stack_layout(area, true, &unknown);
+        let l = stack_layout(area, true, Tracks::default(), &unknown);
         assert_eq!(
             (l.strip.y, l.ruler.y, l.reference.y, l.details.y),
             (0, 1, 2, 12)
@@ -2290,7 +2721,7 @@ mod tests {
         assert_fits(&l, area);
 
         let area = Rect::new(0, 0, 80, 10);
-        let l = stack_layout(area, true, &unknown);
+        let l = stack_layout(area, true, Tracks::default(), &unknown);
         assert_eq!(
             (
                 l.strip.height,
@@ -2305,7 +2736,7 @@ mod tests {
         assert_fits(&l, area);
 
         let area = Rect::new(0, 0, 80, 8);
-        let l = stack_layout(area, true, &unknown);
+        let l = stack_layout(area, true, Tracks::default(), &unknown);
         assert_eq!(l.ruler.height, 0);
         assert!(l.members.iter().all(|m| m.coverage.height == 0));
         assert_eq!(reads_heights(&l), [2, 2, 1]);
@@ -2316,14 +2747,14 @@ mod tests {
         assert_fits(&l, area);
 
         let area = Rect::new(0, 0, 80, 6);
-        let l = stack_layout(area, true, &[0, 5, 9]);
+        let l = stack_layout(area, true, Tracks::default(), &[0, 5, 9]);
         assert_eq!(reads_heights(&l), [1, 1, 1]);
         assert!(l.members.iter().all(|m| m.name.height == 1));
         assert_fits(&l, area);
 
         // Too short even for that: rows stop at the bottom, nothing past it.
         let area = Rect::new(0, 0, 80, 4);
-        assert_fits(&stack_layout(area, true, &unknown), area);
+        assert_fits(&stack_layout(area, true, Tracks::default(), &unknown), area);
     }
 
     /// An app with the fixture's reads.bam, a copy (b.bam) and then each
