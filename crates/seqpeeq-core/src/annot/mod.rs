@@ -4,6 +4,7 @@
 
 mod bed;
 mod build;
+mod codon;
 mod gff;
 
 use std::collections::HashMap;
@@ -18,6 +19,7 @@ use crate::{Error, Result};
 
 pub(crate) use bed::bed_line;
 use build::Builder;
+pub use codon::{Codon, Place, amino, codons, effect, place};
 pub(crate) use gff::{gff3_line, gtf_line};
 
 /// A transcript: its exons and coding sequence, 1-based inclusive spans
