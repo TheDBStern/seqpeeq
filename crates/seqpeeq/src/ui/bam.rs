@@ -7,7 +7,7 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
-use seqpeeq_core::annot::{Annotations, Gene, Strand};
+use seqpeeq_core::annot::{Annotations, Gene, Strand, effect};
 use seqpeeq_core::bam::{BamSource, Contig, Coverage, Edit, MIN_CLIP, Piece, Read, Tally, grouped};
 use unicode_width::UnicodeWidthStr;
 
@@ -907,7 +907,75 @@ fn tally_of(view: &BamView, length: u64) -> Option<&Tally> {
 /// The details line in readout mode: the allele counts at the strongest
 /// position in the cursor's column (at the cursor, a base a column). From
 /// a sample, the counts are estimates for every read, marked `~`.
+#[cfg(test)]
 pub fn readout_text(view: &BamView, contig: &Contig) -> String {
+    readout_fitted(view, contig, usize::MAX)
+}
+
+/// What each gene there says of position `pos` changing from `reference`
+/// to `alt`: for each transcript shown (a gene's main one, or all of them
+/// with `N`, the main first), its codon and amino acid change, or the part
+/// it falls in.
+fn effects_at(
+    view: &BamView,
+    loaded: &Loaded,
+    pos: u64,
+    reference: Option<u8>,
+    alt: Option<u8>,
+) -> Vec<String> {
+    let Some(annotations) = &loaded.annotations else {
+        return Vec::new();
+    };
+    let mut parts = Vec::new();
+    for g in annotations.overlapping(view.contig, pos, pos) {
+        let gene = &annotations.genes()[g];
+        let mut shown = vec![gene.main];
+        if view.all_transcripts {
+            shown.extend((0..gene.transcripts.len()).filter(|&t| t != gene.main));
+        }
+        for t in shown {
+            let transcript = &gene.transcripts[t];
+            if transcript.start > pos || transcript.end < pos {
+                continue;
+            }
+            let codons = loaded.codons.get(&(g, t)).map_or(&[][..], Vec::as_slice);
+            let reference = reference.unwrap_or(b'N');
+            parts.push(effect(transcript, pos, codons, reference, alt));
+        }
+    }
+    parts
+}
+
+/// `head`, then as many of `parts` as fit in `width` columns, joined by
+/// ` · `, then how many did not fit.
+fn with_parts(head: String, parts: &[String], width: usize) -> String {
+    if parts.is_empty() {
+        return head;
+    }
+    let mut line = head;
+    line.push_str("   ");
+    for (i, part) in parts.iter().enumerate() {
+        let sep = if i == 0 { "" } else { " · " };
+        let rest = parts.len() - i - 1;
+        let more = if rest > 0 {
+            format!(" · +{rest} more")
+        } else {
+            String::new()
+        };
+        if line.width() + sep.width() + part.width() + more.width() > width {
+            let left = parts.len() - i;
+            line.push_str(&format!("{sep}+{left} more"));
+            return line;
+        }
+        line.push_str(sep);
+        line.push_str(part);
+    }
+    line
+}
+
+/// The readout for a details line `width` columns wide: the effects on
+/// genes there that fit, whole, and how many more there are.
+pub fn readout_fitted(view: &BamView, contig: &Contig, width: usize) -> String {
     let Some(loaded) = reads_loaded(view, contig.length) else {
         return "allele counts appear once the reads are read".to_string();
     };
@@ -926,8 +994,17 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     };
     let here = format!("{}:{}", contig.name, grouped(pos));
     let Some(e) = tally.estimate(pos).filter(|e| e.depth() > 0.0) else {
-        return format!("{here}  no reads here");
+        let parts = effects_at(view, loaded, pos, None, None);
+        return with_parts(format!("{here}  no reads here"), &parts, width);
     };
+    // The non-reference base with the most reads, for its effects.
+    let alt = b"ACGT"
+        .iter()
+        .zip(e.bases)
+        .filter(|&(&base, n)| n > 0.0 && e.reference != Some(base))
+        .max_by(|x, y| x.1.total_cmp(&y.1))
+        .map(|(&base, _)| base);
+    let parts = effects_at(view, loaded, pos, e.reference, alt);
     let depth = e.depth();
     let clipped = tally.clipped(pos, view.min_clip).1;
     // From a sample, estimates of every read: rounded, grouped, marked.
@@ -971,7 +1048,7 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
     } else {
         String::new()
     };
-    format!(
+    let head = format!(
         "{here}  ref {reference}   {} · del {}{} · ins {}{} · clip {}{} · depth {}{more}",
         alleles.join(" · "),
         n(e.deleted),
@@ -981,7 +1058,8 @@ pub fn readout_text(view: &BamView, contig: &Contig) -> String {
         n(clipped),
         pct(clipped),
         n(depth),
-    )
+    );
+    with_parts(head, &parts, width)
 }
 
 /// The details line for a gene clicked on the track: the gene, then the
@@ -1154,7 +1232,7 @@ fn draw_details(
         buf.set_stringn(
             area.x,
             area.y,
-            readout_text(view, contig),
+            readout_fitted(view, contig, area.width as usize),
             area.width as usize,
             Style::new(),
         );
@@ -2637,6 +2715,96 @@ c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
         let terminal = render(&app, 80, 16);
         let l = layout_of(&app);
         assert_eq!(char_at(&terminal, 11, l.genes.y), '█');
+    }
+
+    /// ABC forward over c1 101-400, coding from 101 (r1 reads G at 110,
+    /// where the reference has C), with a second transcript ABC-202 made
+    /// main by its tag.
+    const CODING: &str = "\
+c1\t.\tgene\t101\t400\t.\t+\t.\tID=g1;Name=ABC
+c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=T1;Parent=g1;Name=ABC-201;tag=MANE_Select
+c1\t.\texon\t101\t400\t.\t+\t.\tParent=T1
+c1\t.\tCDS\t101\t400\t.\t+\t0\tParent=T1
+c1\t.\tmRNA\t102\t400\t.\t+\t.\tID=T2;Parent=g1;Name=ABC-202
+c1\t.\texon\t102\t400\t.\t+\t.\tParent=T2
+c1\t.\tCDS\t102\t400\t.\t+\t0\tParent=T2
+";
+
+    #[test]
+    fn readout_names_the_amino_acid_change() {
+        let (mut app, _dir) = genes_at(101, CODING);
+        let text = readout_at(&mut app, 110);
+        // Codon 4 is 110-112, CGT (R); G at 110 makes GGT (G).
+        assert!(text.ends_with("   ABC-201 c.10C>G p.R4G"), "{text}");
+    }
+
+    #[test]
+    fn readout_without_a_variant_names_the_codon() {
+        let (mut app, _dir) = genes_at(101, CODING);
+        let text = readout_at(&mut app, 105);
+        // Codon 2 is 104-106, TAC (Y).
+        assert!(text.ends_with("   ABC-201 CDS codon 2 Y"), "{text}");
+    }
+
+    #[test]
+    fn readout_lists_every_shown_transcript() {
+        let (mut app, _dir) = genes_at(101, CODING);
+        let text = readout_at(&mut app, 110);
+        assert!(!text.contains("ABC-202"), "{text}");
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().all_transcripts = true;
+        let text = readout_at(&mut app, 110);
+        // ABC-202 codes from 102: 110 ends its codon 3, 108-110, TAC (Y),
+        // which G makes TAG, a stop.
+        assert!(
+            text.ends_with("   ABC-201 c.10C>G p.R4G · ABC-202 c.9C>G p.Y3*"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn readout_names_introns_and_utrs() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        let text = readout_at(&mut app, 105);
+        assert!(text.ends_with("   ABC-201 5′UTR"), "{text}");
+        let text = readout_at(&mut app, 140);
+        assert!(
+            text.ends_with("   ABC-201 intron · XYZ-201 3′UTR"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_long_readout_ends_with_more() {
+        let text: String = (0..5)
+            .map(|i| {
+                format!(
+                    "c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=T{i};Parent=g;Name=LONGNAME-20{i}\n\
+                     c1\t.\texon\t101\t400\t.\t+\t.\tParent=T{i}\n\
+                     c1\t.\tCDS\t101\t400\t.\t+\t0\tParent=T{i}\n"
+                )
+            })
+            .collect();
+        let text = format!("c1\t.\tgene\t101\t400\t.\t+\t.\tID=g;Name=LONG\n{text}");
+        let (mut app, _dir) = genes_at(101, &text);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.all_transcripts = true;
+        view.cursor = 110;
+        view.readout = true;
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        let line = rows(&terminal)[l.details.y as usize].clone();
+        // The allele counts take most of 80 columns: no transcript fits.
+        assert!(line.ends_with("depth 1   +5 more"), "{line}");
+        // Wider, some fit, and the rest are counted.
+        let line = readout_fitted(
+            &app.bams[&id],
+            &app.bam().unwrap().1.source().contigs()[0],
+            120,
+        );
+        assert!(line.ends_with(" · +4 more"), "{line}");
+        assert!(line.contains("   LONGNAME-200 c.10C>G p.R4G"), "{line}");
     }
 
     #[test]
