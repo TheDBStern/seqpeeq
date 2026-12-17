@@ -2,6 +2,7 @@
 //! coverage, the reads, and the details of the read under the cursor.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -1048,23 +1049,22 @@ pub fn readout_fitted(view: &BamView, contig: &Contig, width: usize) -> String {
     } else {
         String::new()
     };
-    let head = format!(
-        "{here}  ref {reference}   {} · del {}{} · ins {}{} · clip {}{} · depth {}{more}",
-        alleles.join(" · "),
-        n(e.deleted),
-        pct(e.deleted),
-        n(e.inserted),
-        pct(e.inserted),
-        n(clipped),
-        pct(clipped),
-        n(depth),
-    );
+    // With effects to show, counts of nothing give way to them.
+    let mut counts = alleles;
+    for (what, count) in [("del", e.deleted), ("ins", e.inserted), ("clip", clipped)] {
+        if count > 0.0 || parts.is_empty() {
+            counts.push(format!("{what} {}{}", n(count), pct(count)));
+        }
+    }
+    counts.push(format!("depth {}{more}", n(depth)));
+    let head = format!("{here}  ref {reference}   {}", counts.join(" · "));
     with_parts(head, &parts, width)
 }
 
 /// The details line for a gene clicked on the track: the gene, then the
 /// transcript.
-pub fn gene_text(gene: &Gene, t: usize, contig: &Contig) -> String {
+pub fn gene_text(gene: &Gene, t: usize, contigs: &[Contig]) -> String {
+    let contig = &contigs[gene.contig];
     let transcript = &gene.transcripts[t];
     let strand = match gene.strand {
         Strand::Forward => "+",
@@ -1212,18 +1212,22 @@ fn draw_details(
     view: &BamView,
     source: &seqpeeq_core::bam::BamSource,
 ) {
-    let gene = view.gene_details.and_then(|(g, t)| {
-        let gene = source.annotations()?.genes().get(g)?;
-        (t < gene.transcripts.len()).then_some((gene, t))
+    // Only in the annotations attached now.
+    let gene = view.gene_details.as_ref().and_then(|d| {
+        let annotations = source.annotations()?;
+        if !Arc::ptr_eq(annotations, &d.annotations) {
+            return None;
+        }
+        let gene = annotations.genes().get(d.gene)?;
+        (d.transcript < gene.transcripts.len()).then_some((gene, d.transcript))
     });
     if area.height > 0
         && let Some((gene, t)) = gene
     {
-        let contig = &source.contigs()[view.contig];
         buf.set_stringn(
             area.x,
             area.y,
-            gene_text(gene, t, contig),
+            gene_text(gene, t, source.contigs()),
             area.width as usize,
             Style::new(),
         );
@@ -2739,6 +2743,22 @@ c1\t.\tCDS\t102\t400\t.\t+\t0\tParent=T2
     }
 
     #[test]
+    fn an_80_column_readout_has_room_for_the_effect() {
+        let (mut app, _dir) = genes_at(101, CODING);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.cursor = 110;
+        view.readout = true;
+        let terminal = render(&app, 80, 16);
+        let line = rows(&terminal)[layout_of(&app).details.y as usize].clone();
+        // Counts of nothing give way to the effect.
+        assert_eq!(
+            line,
+            "c1:110  ref C   G 1 (100%) · depth 1   ABC-201 c.10C>G p.R4G"
+        );
+    }
+
+    #[test]
     fn readout_without_a_variant_names_the_codon() {
         let (mut app, _dir) = genes_at(101, CODING);
         let text = readout_at(&mut app, 105);
@@ -2795,33 +2815,72 @@ c1\t.\tCDS\t102\t400\t.\t+\t0\tParent=T2
         let terminal = render(&app, 80, 16);
         let l = layout_of(&app);
         let line = rows(&terminal)[l.details.y as usize].clone();
-        // The allele counts take most of 80 columns: no transcript fits.
-        assert!(line.ends_with("depth 1   +5 more"), "{line}");
-        // Wider, some fit, and the rest are counted.
+        // One transcript fits in 80 columns; the rest are counted.
+        assert!(
+            line.ends_with("depth 1   LONGNAME-200 c.10C>G p.R4G · +4 more"),
+            "{line}"
+        );
+        // Wider, more fit.
         let line = readout_fitted(
             &app.bams[&id],
             &app.bam().unwrap().1.source().contigs()[0],
             120,
         );
-        assert!(line.ends_with(" · +4 more"), "{line}");
-        assert!(line.contains("   LONGNAME-200 c.10C>G p.R4G"), "{line}");
+        assert!(
+            line.ends_with("p.R4G · LONGNAME-201 c.10C>G p.R4G · +3 more"),
+            "{line}"
+        );
+    }
+
+    /// Show the details of gene `gene`'s transcript `transcript`.
+    fn describe(app: &mut App, gene: usize, transcript: usize) {
+        let annotations = app
+            .bam()
+            .unwrap()
+            .1
+            .source()
+            .annotations()
+            .cloned()
+            .unwrap();
+        let id = id(app);
+        app.bams.get_mut(&id).unwrap().gene_details = Some(crate::bam_view::GeneDetails {
+            annotations,
+            gene,
+            transcript,
+        });
+    }
+
+    #[test]
+    fn gene_details_name_the_gene_s_contig_and_end_with_new_annotations() {
+        let (mut app, dir) = genes_at(101, GENES);
+        describe(&mut app, 0, 0);
+        let id = id(&app);
+        app.bams.get_mut(&id).unwrap().go(1, 1, 500);
+        settle(&mut app);
+        let details = |app: &App| {
+            let terminal = render(app, 80, 16);
+            rows(&terminal)[layout_of(app).details.y as usize].clone()
+        };
+        assert!(details(&app).contains("c1:101-400"), "{}", details(&app));
+        crate::app::bam::tests::annotate(&mut app, dir.path(), "other.gff3", CODING);
+        settle(&mut app);
+        assert!(!details(&app).contains("ABC"), "{}", details(&app));
     }
 
     #[test]
     fn the_details_line_describes_a_clicked_gene() {
         let (mut app, _dir) = genes_at(101, GENES);
-        let id = id(&app);
-        app.bams.get_mut(&id).unwrap().gene_details = Some((0, 0));
+        describe(&mut app, 0, 0);
         let terminal = render(&app, 80, 16);
         let l = layout_of(&app);
         assert_eq!(
             rows(&terminal)[l.details.y as usize],
             "ABC · gene:G1 · protein_coding · c1:101-400 (+) · ABC-201 · 2 exons, 2 CDS"
         );
-        let (_, doc, view) = app.bam().unwrap();
+        let (_, doc, _) = app.bam().unwrap();
         let a = doc.source().annotations().unwrap();
         assert_eq!(
-            gene_text(&a.genes()[1], 0, &doc.source().contigs()[view.contig]),
+            gene_text(&a.genes()[1], 0, doc.source().contigs()),
             "XYZ · gene:G2 · c1:140-175 (−) · XYZ-201 · 1 exon, 1 CDS"
         );
     }

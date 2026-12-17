@@ -250,7 +250,7 @@ strand (`+1`, `+2`, `+3`). Zoomed out, or with no reference, the status line say
 common other base does to each transcript there: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
 synonymous change, `p.M1?` for a lost start), or where it falls: `5′UTR`, `3′UTR`, `intron`, `splice` (the first or
 last two bases of an intron) or `exon`. Only the main transcripts are named, or every transcript with `N`; those that
-do not fit are counted (`+2 more`). Indels and changes of several bases in one codon are not translated.
+do not fit are counted (`+2 more`), and counts of nothing (`del 0`, `ins 0`, `clip 0`) are left out to make room. Indels and changes of several bases in one codon are not translated.
 
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.
 

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bam_view::{
-    ContigList, ContigSort, ReadId, pass_bin, same_annotations, serves, zoom_levels,
+    ContigList, ContigSort, GeneDetails, ReadId, pass_bin, same_annotations, serves, zoom_levels,
 };
 use crate::ui::bam::BamHit;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -736,7 +736,8 @@ impl App {
         let contig_matches = matching.len();
         // Gene names after contig names, unless braced (contigs only).
         if let Some(annotations) = doc.source().annotations().filter(|_| !braced) {
-            for name in annotations.names_starting(typed, 50) {
+            // All of them, so that what Tab finishes is what they all share.
+            for name in annotations.names_starting(typed, usize::MAX) {
                 if !matching.contains(&name) {
                     matching.push(name);
                 }
@@ -1250,7 +1251,11 @@ impl App {
                         pos,
                     } if button == MouseButton::Left => {
                         view.cursor = pos;
-                        view.gene_details = Some((gene, transcript));
+                        view.gene_details = source.annotations().map(|a| GeneDetails {
+                            annotations: Arc::clone(a),
+                            gene,
+                            transcript,
+                        });
                     }
                     BamHit::Strip(pos) if button == MouseButton::Left => {
                         view.go(view.contig, pos, length);
@@ -1622,13 +1627,30 @@ pub(crate) mod tests {
         let (mut app, _dir) = one_gene_app();
         let genes = layout_of(&mut app).genes;
         click(&mut app, (genes.x + 20, genes.y));
-        assert_eq!(view(&app).gene_details, Some((0, 0)));
+        let shown = view(&app)
+            .gene_details
+            .as_ref()
+            .map(|d| (d.gene, d.transcript));
+        assert_eq!(shown, Some((0, 0)));
         assert!(!view(&app).readout);
         // A click elsewhere clears it.
         let coverage = layout_of(&mut app).coverage;
         click(&mut app, (coverage.x + 20, coverage.y));
-        assert_eq!(view(&app).gene_details, None);
+        assert!(view(&app).gene_details.is_none());
         assert!(view(&app).readout);
+    }
+
+    #[test]
+    fn esc_and_moving_end_the_gene_details() {
+        let (mut app, _dir) = one_gene_app();
+        let genes = layout_of(&mut app).genes;
+        click(&mut app, (genes.x + 20, genes.y));
+        assert!(view(&app).gene_details.is_some());
+        press(&mut app, KeyCode::Esc);
+        assert!(view(&app).gene_details.is_none());
+        click(&mut app, (genes.x + 20, genes.y));
+        press(&mut app, KeyCode::Char('j'));
+        assert!(view(&app).gene_details.is_none());
     }
 
     #[test]
@@ -3188,6 +3210,19 @@ c1\t.\tgene\t950\t990\t.\t+\t.\tID=g4;Name=c3
         keys(&mut app, "gc");
         press(&mut app, KeyCode::Tab);
         assert!(matches!(app.mode, Mode::Contigs(_)));
+    }
+
+    #[test]
+    fn tab_finishes_only_what_every_gene_name_shares() {
+        let text: String = (1..=700)
+            .map(|i| format!("c1\t.\tgene\t{i}\t{i}\t.\t+\t.\tID=z{i};Name=ZNF{i}\n"))
+            .collect();
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "z.gff3", &text);
+        settle(&mut app);
+        keys(&mut app, "gZN");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "ZNF", "ZNF1… and ZNF2… both start so");
     }
 
     #[test]

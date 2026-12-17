@@ -416,6 +416,15 @@ pub struct Loaded {
     pub codons: HashMap<(usize, usize), Vec<Codon>>,
 }
 
+/// A gene and transcript clicked on the track, in the annotations they
+/// were clicked in: other annotations attached since make them stale.
+#[derive(Debug, Clone)]
+pub struct GeneDetails {
+    pub annotations: Arc<Annotations>,
+    pub gene: usize,
+    pub transcript: usize,
+}
+
 /// Whether two views of the attached annotations are the same ones.
 pub fn same_annotations(a: Option<&Arc<Annotations>>, b: Option<&Arc<Annotations>>) -> bool {
     match (a, b) {
@@ -519,7 +528,7 @@ pub struct BamView {
     pub amino: bool,
     /// The details line describes this gene and transcript (a click on the
     /// track) instead of the read under the cursor.
-    pub gene_details: Option<(usize, usize)>,
+    pub gene_details: Option<GeneDetails>,
 }
 
 impl BamView {
@@ -735,6 +744,7 @@ impl BamView {
     /// drawn.
     pub fn move_row(&mut self, by: isize) {
         self.readout = false;
+        self.gene_details = None;
         let rows = self.packed.rows.len();
         self.row = self
             .row

@@ -395,6 +395,6 @@
 <text x="0" y="455" textLength="588" fill="#d4d4d4" xml:space="preserve">,,,,,,,,,,,,,,,,     .................................................</text>
 <text x="588" y="455" textLength="8.4" fill="#d75f5f" xml:space="preserve">T</text>
 <text x="596.4" y="455" textLength="243.6" fill="#d4d4d4" xml:space="preserve">.............***.............</text>
-<text x="0" y="472" textLength="781.2" fill="#d4d4d4" xml:space="preserve">chr1:1,020  ref G   A 28 (100%) · del 0 · ins 0 · clip 0 · depth 28   alpha-201 c.20G&gt;A p.W7*</text>
+<text x="0" y="472" textLength="571.2" fill="#d4d4d4" xml:space="preserve">chr1:1,020  ref G   A 28 (100%) · depth 28   alpha-201 c.20G&gt;A p.W7*</text>
 <text x="0" y="489" textLength="596.4" fill="#d4d4d4" xml:space="preserve">chr1:1020  depth 28  column = 1 bp  ·  mismatches 2.57%  indels 8.33/kb</text>
 </svg>
