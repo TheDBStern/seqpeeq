@@ -16,12 +16,46 @@ pub struct Codon {
     pub number: u32,
 }
 
-/// The standard genetic code, codons in TCAG order.
-const CODE: &[u8; 64] = b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG";
+/// A genetic code seqpeeq knows: NCBI's tables 1 (and 11, whose amino
+/// acids are the same) and 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeneticCode {
+    Standard,
+    /// Table 2: AGA and AGG stop, ATA is methionine, TGA tryptophan.
+    VertebrateMitochondrial,
+}
 
-/// The amino acid a codon codes for: `*` for a stop, `X` when a base is
-/// not one of ACGT.
+impl GeneticCode {
+    /// The code NCBI's `transl_table` number names, if seqpeeq knows it.
+    pub fn of_table(table: u32) -> Option<GeneticCode> {
+        match table {
+            1 | 11 => Some(GeneticCode::Standard),
+            2 => Some(GeneticCode::VertebrateMitochondrial),
+            _ => None,
+        }
+    }
+
+    /// Its amino acids, codons in TCAG order.
+    fn table(self) -> &'static [u8; 64] {
+        match self {
+            GeneticCode::Standard => {
+                b"FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG"
+            }
+            GeneticCode::VertebrateMitochondrial => {
+                b"FFLLSSSSYY**CCWWLLLLPPPPHHQQRRRRIIMMTTTTNNKKSS**VVVVAAAADDEEGGGG"
+            }
+        }
+    }
+}
+
+/// The amino acid a codon codes for in the standard code: `*` for a stop,
+/// `X` when a base is not one of ACGT.
 pub fn amino(codon: [u8; 3]) -> u8 {
+    amino_in(GeneticCode::Standard, codon)
+}
+
+/// The amino acid a codon codes for in `code`.
+pub fn amino_in(code: GeneticCode, codon: [u8; 3]) -> u8 {
     let mut i = 0;
     for b in codon {
         let n = match b.to_ascii_uppercase() {
@@ -33,7 +67,7 @@ pub fn amino(codon: [u8; 3]) -> u8 {
         };
         i = i * 4 + n;
     }
-    CODE[i]
+    code.table()[i]
 }
 
 fn complement(b: u8) -> u8 {
@@ -83,7 +117,7 @@ pub fn codons(
     to: u64,
     base: &mut dyn FnMut(u64) -> Option<u8>,
 ) -> Vec<Codon> {
-    let (Some(phase), false) = (t.phase, t.strand == Strand::Unknown) else {
+    let (Some(phase), Some(code), false) = (t.phase, t.code, t.strand == Strand::Unknown) else {
         return Vec::new();
     };
     let reverse = t.strand == Strand::Reverse;
@@ -131,7 +165,7 @@ pub fn codons(
         out.push(Codon {
             bases,
             seq,
-            aa: amino(seq),
+            aa: amino_in(code, seq),
             number: k as u32 + 1,
         });
     }
@@ -205,38 +239,51 @@ pub fn effect(
         Place::Exon => "exon",
         Place::Cds => "CDS",
     };
-    let found = codons
+    // A base read twice (a programmed frameshift) is in two codons.
+    let found: Vec<(&Codon, usize)> = codons
         .iter()
-        .find_map(|c| c.bases.iter().position(|&b| b == pos).map(|i| (c, i)));
-    let Some((codon, i)) = found.filter(|_| place == Place::Cds) else {
+        .filter_map(|c| c.bases.iter().position(|&b| b == pos).map(|i| (c, i)))
+        .collect();
+    if place != Place::Cds || found.is_empty() {
         return format!("{name} {part}");
-    };
-    let aa = codon.aa as char;
-    let n = codon.number;
+    }
     let alt = alt
         .map(|b| b.to_ascii_uppercase())
         .filter(|&b| b != reference.to_ascii_uppercase());
     let Some(alt) = alt else {
-        return format!("{name} CDS codon {n} {aa}");
+        let each: Vec<String> = found
+            .iter()
+            .map(|(c, _)| format!("codon {} {}", c.number, c.aa as char))
+            .collect();
+        return format!("{name} CDS {}", each.join(", "));
     };
     let alt = if t.strand == Strand::Reverse {
         complement(alt)
     } else {
         alt
     };
-    let mut changed = codon.seq;
-    changed[i] = alt;
-    let new = amino(changed) as char;
+    let code = t.code.unwrap_or(GeneticCode::Standard);
     let phase = u64::from(t.phase.unwrap_or(0));
-    let c = phase + (u64::from(n) - 1) * 3 + i as u64 + 1;
-    let p = if new == aa {
-        format!("{aa}{n}=")
-    } else if n == 1 && aa == 'M' && t.phase == Some(0) {
-        "M1?".to_string()
-    } else {
-        format!("{aa}{n}{new}")
-    };
-    format!("{name} c.{c}{}>{} p.{p}", codon.seq[i] as char, alt as char)
+    let changes: Vec<String> = found
+        .iter()
+        .map(|&(codon, i)| {
+            let aa = codon.aa as char;
+            let n = codon.number;
+            let mut changed = codon.seq;
+            changed[i] = alt;
+            let new = amino_in(code, changed) as char;
+            let c = phase + (u64::from(n) - 1) * 3 + i as u64 + 1;
+            let p = if new == aa {
+                format!("{aa}{n}=")
+            } else if n == 1 && aa == 'M' && t.phase == Some(0) {
+                "M1?".to_string()
+            } else {
+                format!("{aa}{n}{new}")
+            };
+            format!("c.{c}{}>{} p.{p}", codon.seq[i] as char, alt as char)
+        })
+        .collect();
+    format!("{name} {}", changes.join(" "))
 }
 
 #[cfg(test)]
@@ -256,6 +303,7 @@ mod tests {
             biotype: None,
             mane: false,
             canonical: false,
+            code: Some(GeneticCode::Standard),
         }
     }
 
@@ -426,6 +474,42 @@ mod tests {
         assert_eq!(effect(&spliced, 15, &[], b'A', Some(b'C')), "T CDS");
         let plain = transcript(Strand::Forward, &[(1, 20)], &[]);
         assert_eq!(effect(&plain, 5, &[], b'A', Some(b'C')), "T exon");
+    }
+
+    #[test]
+    fn the_vertebrate_mitochondrial_code() {
+        let mito = GeneticCode::VertebrateMitochondrial;
+        assert_eq!(amino_in(mito, *b"TGA"), b'W');
+        assert_eq!(amino_in(mito, *b"AGA"), b'*');
+        assert_eq!(amino_in(mito, *b"AGG"), b'*');
+        assert_eq!(amino_in(mito, *b"ATA"), b'M');
+        assert_eq!(amino_in(mito, *b"GCA"), b'A');
+        assert_eq!(amino_in(GeneticCode::Standard, *b"TGA"), b'*');
+        let mut t = transcript(Strand::Forward, &[(1, 9)], &[(1, 9)]);
+        t.code = Some(mito);
+        let all = codons(&t, 1, 9, &mut bases(1, "ATGTGAAGA"));
+        assert_eq!(aas(&all), "MW*");
+        // A changed base is judged by the same code.
+        assert_eq!(effect(&t, 6, &all, b'A', Some(b'G')), "T c.6A>G p.W2=");
+        // No code known: no codons.
+        t.code = None;
+        assert!(codons(&t, 1, 9, &mut bases(1, "ATGTGAAGA")).is_empty());
+    }
+
+    #[test]
+    fn a_base_read_twice_reports_both_codons() {
+        // A slip back at 3: codon 1 is 1-3, codon 2 is 3-5.
+        let t = transcript(Strand::Forward, &[(1, 5)], &[(1, 3), (3, 5)]);
+        let all = codons(&t, 1, 5, &mut bases(1, "GCGAA"));
+        assert_eq!(aas(&all), "AE");
+        assert_eq!(
+            effect(&t, 3, &all, b'G', Some(b'T')),
+            "T c.3G>T p.A1= c.4G>T p.E2*"
+        );
+        assert_eq!(
+            effect(&t, 3, &all, b'G', None),
+            "T CDS codon 1 A, codon 2 E"
+        );
     }
 
     #[test]

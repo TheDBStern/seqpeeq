@@ -37,6 +37,8 @@ struct TxB {
     /// viruses and prokaryotes).
     groups: Vec<(String, Option<String>)>,
     stops: Vec<(u64, u64)>,
+    /// The `transl_table` its coding pieces name.
+    table: Option<u32>,
     order: usize,
 }
 
@@ -170,6 +172,9 @@ impl<'a> Builder<'a> {
                             }
                         });
                 tx.cds.push((f.start, f.end, f.phase, group));
+                if f.table.is_some() {
+                    tx.table = tx.table.or(f.table);
+                }
             }
             Kind::StopCodon => tx.stops.push((f.start, f.end)),
             _ => {}
@@ -405,6 +410,7 @@ impl<'a> Builder<'a> {
                     strand: tx.strand,
                     declared: true,
                     cds: tx.cds.iter().filter(|p| p.3 == Some(i)).copied().collect(),
+                    table: tx.table,
                     order: tx.order,
                     ..TxB::default()
                 };
@@ -444,7 +450,8 @@ impl<'a> Builder<'a> {
             let length = self.contigs[contig].length;
             let order = g.order;
             let parts = members.remove(&key).unwrap_or_default();
-            if let Some(gene) = gene_of(key, g, parts, contig, length) {
+            let mito = is_mito(&self.contigs[contig].name) || is_mito(&self.seqids[seqid as usize]);
+            if let Some(gene) = gene_of(key, g, parts, contig, length, mito) {
                 genes.push((order, gene));
             }
         }
@@ -542,7 +549,32 @@ fn cut(spans: Vec<(u64, u64)>, length: u64) -> Vec<(u64, u64)> {
 }
 
 /// A transcript from what was read of it, or none if it has no span.
-fn transcript_of(key: String, tx: TxB, strand: Strand, length: u64) -> Option<Transcript> {
+/// Whether a contig is called as a mitochondrion is.
+fn is_mito(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "chrm" | "chrmt" | "mt" | "m" | "mito" | "mitochondrion"
+    )
+}
+
+/// The genetic code a transcript naming `table` is read in: the standard
+/// code by default, but none (no amino acids) for a table seqpeeq lacks
+/// or for a mitochondrion's genes naming none, whose code is not standard.
+fn code_of(table: Option<u32>, mito: bool) -> Option<GeneticCode> {
+    match table {
+        Some(table) => GeneticCode::of_table(table),
+        None if mito => None,
+        None => Some(GeneticCode::Standard),
+    }
+}
+
+fn transcript_of(
+    key: String,
+    tx: TxB,
+    strand: Strand,
+    length: u64,
+    mito: bool,
+) -> Option<Transcript> {
     let strand = tx.strand.unwrap_or(strand);
     let mut pieces = tx.cds;
     pieces.sort_unstable_by_key(|&(s, e, _, _)| (s, e));
@@ -579,6 +611,7 @@ fn transcript_of(key: String, tx: TxB, strand: Strand, length: u64) -> Option<Tr
         exons = vec![(start, end)];
     }
     let id = tx.id.unwrap_or(key);
+    let code = code_of(tx.table, mito);
     Some(Transcript {
         name: tx.name.unwrap_or_else(|| id.clone()),
         id,
@@ -591,6 +624,7 @@ fn transcript_of(key: String, tx: TxB, strand: Strand, length: u64) -> Option<Tr
         biotype: tx.biotype,
         mane: tx.mane,
         canonical: tx.canonical,
+        code,
     })
 }
 
@@ -602,6 +636,7 @@ fn gene_of(
     parts: Vec<(String, TxB)>,
     contig: usize,
     length: u64,
+    mito: bool,
 ) -> Option<Gene> {
     let strand = g.strand.unwrap_or(Strand::Unknown);
     // Keys made up for lines with no id start with a NUL.
@@ -616,7 +651,7 @@ fn gene_of(
             (true, Some(name)) if tx.id.is_none() => name.clone(),
             _ => tx_key,
         };
-        transcripts.extend(transcript_of(tx_key, tx, strand, length));
+        transcripts.extend(transcript_of(tx_key, tx, strand, length, mito));
     }
     let mut span = g.span;
     for t in &transcripts {
@@ -648,6 +683,7 @@ fn gene_of(
             biotype: g.biotype.clone(),
             mane: false,
             canonical: false,
+            code: code_of(None, mito),
         });
     }
     // MANE Select, else Ensembl canonical, else the longest coding
@@ -1166,6 +1202,28 @@ c1\tBestRefSeq\texon\t1020\t1041\t.\t+\t.\tParent=rna-MIR1-3p
         assert_eq!(phase('-'), None);
         // Only its 3' end was.
         assert_eq!(phase('+'), Some(0));
+    }
+
+    #[test]
+    fn translation_tables_choose_the_code() {
+        let bam = contigs(&[("c1", 10_000), ("chrM", 16_569)]);
+        let one = |seqid: &str, table: &str| {
+            let text = format!("{seqid}\t.\tCDS\t100\t399\t.\t+\t0\tID=cds-x;Name=X{table}\n");
+            let a = Annotations::from_text("a.gff3", &text, Format::Gff3, &bam).unwrap();
+            a.genes()[0].transcripts[0].code
+        };
+        assert_eq!(one("c1", ""), Some(GeneticCode::Standard));
+        assert_eq!(one("c1", ";transl_table=11"), Some(GeneticCode::Standard));
+        assert_eq!(one("c1", ";transl_table=1"), Some(GeneticCode::Standard));
+        assert_eq!(
+            one("chrM", ";transl_table=2"),
+            Some(GeneticCode::VertebrateMitochondrial)
+        );
+        // A table seqpeeq lacks, or a mitochondrion with no table named:
+        // no amino acids rather than wrong ones.
+        assert_eq!(one("c1", ";transl_table=4"), None);
+        assert_eq!(one("chrM", ""), None);
+        assert_eq!(one("MT", ""), None);
     }
 
     #[test]

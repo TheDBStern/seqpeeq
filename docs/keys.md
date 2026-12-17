@@ -243,7 +243,9 @@ it on the details line: `ABC · gene:G1 · protein_coding · chr1:101-400 (+) ·
 
 **Amino acids.** At one base a column, with a reference attached, `t` writes each codon's amino acid on its middle base,
 alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and
-read the reverse strand for reverse-strand genes. Without annotations, `t` shows the three reading frames of the forward
+read the reverse strand for reverse-strand genes. Coding sequences are read in the standard genetic code, or the
+vertebrate mitochondrial one where the file says `transl_table=2`; a coding sequence naming another table, or on a
+mitochondrion (`chrM`, `MT`) with no table named, gets no amino acids rather than wrong ones. Without annotations, `t` shows the three reading frames of the forward
 strand (`+1`, `+2`, `+3`). Zoomed out, or with no reference, the status line says why there are none.
 
 **Variant effects.** With annotations, the allele counts from a click on the coverage row end with what the most

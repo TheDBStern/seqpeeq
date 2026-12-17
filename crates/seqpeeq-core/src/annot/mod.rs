@@ -20,7 +20,7 @@ use crate::{Error, Result};
 
 pub(crate) use bed::bed_line;
 use build::Builder;
-pub use codon::{Codon, Place, amino, codons, effect, place};
+pub use codon::{Codon, GeneticCode, Place, amino, amino_in, codons, effect, place};
 pub(crate) use gff::{gff3_line, gtf_line};
 
 /// A transcript: its exons and coding sequence, 1-based inclusive spans
@@ -42,6 +42,10 @@ pub struct Transcript {
     pub mane: bool,
     /// Tagged Ensembl canonical.
     pub canonical: bool,
+    /// The genetic code it is read in; `None` when seqpeeq does not know
+    /// it (a table it lacks, or a mitochondrion naming none), so that no
+    /// amino acid is drawn rather than a wrong one.
+    pub code: Option<GeneticCode>,
 }
 
 impl Transcript {
@@ -417,6 +421,9 @@ pub(crate) struct Feature {
     pub tags: Vec<String>,
     /// GFF3's `locus_tag`, a name for a feature that has no other.
     pub locus_tag: Option<String>,
+    /// GFF3's `transl_table`: NCBI's number for the genetic code; 0 when
+    /// it is not a number.
+    pub table: Option<u32>,
 }
 
 impl Feature {
@@ -438,6 +445,7 @@ impl Feature {
             biotype: None,
             tags: Vec::new(),
             locus_tag: None,
+            table: None,
         }
     }
 }

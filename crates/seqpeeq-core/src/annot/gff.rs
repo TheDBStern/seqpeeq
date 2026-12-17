@@ -110,6 +110,7 @@ pub(crate) fn gff3_line(line: &str) -> Result<Parsed, String> {
             }
             "tag" => f.tags.extend(list()),
             "locus_tag" => f.locus_tag = Some(decode(value)),
+            "transl_table" => f.table = Some(value.trim().parse().unwrap_or(0)),
             _ => {}
         }
     }
