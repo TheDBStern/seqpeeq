@@ -822,7 +822,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("/ in lists", "filter"),
 ];
 
-const HELP_BAM_COMMANDS: &str = "bam stack unstack ref export-region export-reads export-ref";
+const HELP_BAM_COMMANDS: &str = "bam stack unstack ref annot export-region export-reads export-ref";
 
 /// The keys every tab has, after its own.
 const HELP_SHARED: &[HelpRow] = &[

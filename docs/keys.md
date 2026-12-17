@@ -154,7 +154,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `g in lists` | go |
 | `/ in lists` | filter |
 
-Commands: `bam stack unstack ref export-region export-reads export-ref`. `:CMD -h` gives command details.
+Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `:CMD -h` gives command details.
 
 `g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name.
 
