@@ -3,6 +3,7 @@
 //! This crate has no terminal dependencies. Interfaces build [`Command`]s and
 //! hand them to a session; they never change data directly.
 
+pub mod annot;
 pub mod bam;
 pub mod command;
 #[cfg(any(test, feature = "testing"))]
