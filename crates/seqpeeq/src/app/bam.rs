@@ -728,11 +728,20 @@ impl App {
             return;
         };
         let contigs = doc.source().contigs();
-        let matching: Vec<&str> = contigs
+        let mut matching: Vec<&str> = contigs
             .iter()
             .map(|c| c.name.as_str())
             .filter(|name| starts_with_any_case(name, typed))
             .collect();
+        let contig_matches = matching.len();
+        // Gene names after contig names, unless braced (contigs only).
+        if let Some(annotations) = doc.source().annotations().filter(|_| !braced) {
+            for name in annotations.names_starting(typed, 50) {
+                if !matching.contains(&name) {
+                    matching.push(name);
+                }
+            }
+        }
         let done = match matching.as_slice() {
             [one] => Some(quoted(one)),
             [first, rest @ ..] => {
@@ -750,6 +759,15 @@ impl App {
             self.mode = goto_line(&done);
             return;
         }
+        // Only genes, and they part here: name some on the status line.
+        if contig_matches == 0 && !matching.is_empty() {
+            let mut some: Vec<&str> = matching.iter().take(10).copied().collect();
+            if matching.len() > 10 {
+                some.push("…");
+            }
+            self.status = format!("genes: {}", some.join(" "));
+            return;
+        }
         let mut list = ContigList::new(dataset.id, contigs);
         list.filter = LineEdit::new(typed);
         if list.rows(contigs).is_empty() {
@@ -763,6 +781,10 @@ impl App {
     /// `ctg:a-b` (zoomed to fit) or a contig's name.
     pub(super) fn bam_go(&mut self, text: &str) {
         let text = text.trim();
+        let loading = self
+            .session
+            .busy()
+            .is_some_and(|b| b.starts_with("reading annotations "));
         let Some((source, view)) = self.bam_mut() else {
             return;
         };
@@ -783,7 +805,41 @@ impl App {
         let region = match parse_region(&query, contigs, &source.file_name()) {
             Ok((region, _)) => region,
             Err(e) => {
-                self.status = format!("error: {e}");
+                let Some(annotations) = source.annotations() else {
+                    self.status = match loading {
+                        true => "error: annotations are still loading".to_string(),
+                        false => format!("error: {e}"),
+                    };
+                    return;
+                };
+                let found = annotations.find(text);
+                let Some((&first, others)) = found.split_first() else {
+                    self.status = format!("error: {e}; no gene or contig named {text}");
+                    return;
+                };
+                let genes = annotations.genes();
+                let place = |g: usize| {
+                    let gene = &genes[g];
+                    format!(
+                        "{}:{}-{}",
+                        contigs[gene.contig].name,
+                        seqpeeq_core::bam::grouped(gene.start),
+                        seqpeeq_core::bam::grouped(gene.end)
+                    )
+                };
+                let gene = &genes[first];
+                let length = contigs[gene.contig].length;
+                view.go(gene.contig, gene.start, length);
+                view.fit(gene.start, gene.end, length);
+                let mut status = format!("{}: {}", gene.name, place(first));
+                if !others.is_empty() {
+                    let mut more: Vec<String> = others.iter().take(3).map(|&g| place(g)).collect();
+                    if others.len() > 3 {
+                        more.push("…".to_string());
+                    }
+                    status.push_str(&format!(" ({} more: {})", others.len(), more.join(", ")));
+                }
+                self.status = status;
                 return;
             }
         };
@@ -1643,6 +1699,12 @@ pub(crate) mod tests {
         };
         let seq = codon.bases.map(|p| complement(forward(p)));
         assert_eq!(codon.aa, seqpeeq_core::annot::amino(seq));
+    }
+
+    /// Hold back every request queued, running none.
+    fn open_only_held(app: &mut App) -> Vec<Request> {
+        app.pump();
+        std::mem::take(&mut app.outbox)
     }
 
     /// Run the queued open, and hold back every other request.
@@ -3025,6 +3087,107 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         settle(&mut app);
         assert_eq!((view(&app).contig, view(&app).cursor), (0, 5));
+    }
+
+    /// Genes over the fixture: ABC twice (c1 and c2), ABD, and a gene
+    /// named like the contig c3.
+    const NAMED: &str = "\
+c1\t.\tgene\t101\t900\t.\t+\t.\tID=g1;Name=ABC
+c1\t.\tmRNA\t101\t900\t.\t+\t.\tID=t1;Parent=g1;Name=ABC-201
+c1\t.\texon\t101\t900\t.\t+\t.\tParent=t1
+c2\t.\tgene\t5\t60\t.\t+\t.\tID=g2;Name=ABC
+c2\t.\tgene\t200\t300\t.\t-\t.\tID=ENSG7;Name=ABD
+c1\t.\tgene\t950\t990\t.\t+\t.\tID=g4;Name=c3
+";
+
+    fn named_app() -> (App, TempDir) {
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "genes.gff3", NAMED);
+        settle(&mut app);
+        (app, dir)
+    }
+
+    #[test]
+    fn g_goes_to_a_gene() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "abd");
+        let v = view(&app);
+        assert_eq!((v.contig, v.cursor), (1, 200));
+        assert!(
+            v.left <= 200 && v.end(500) >= 300,
+            "{} {}",
+            v.left,
+            v.per_col
+        );
+        assert_eq!(app.status, "ABD: c2:200-300");
+    }
+
+    #[test]
+    fn g_with_a_transcript_name_or_id() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "ABC-201");
+        assert_eq!((view(&app).contig, view(&app).cursor), (0, 101));
+        go(&mut app, "ensg7");
+        assert_eq!((view(&app).contig, view(&app).cursor), (1, 200));
+    }
+
+    #[test]
+    fn a_contig_named_like_a_gene_wins() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "c3");
+        assert_eq!(view(&app).contig, 2);
+    }
+
+    #[test]
+    fn several_genes_of_one_name() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "abc");
+        assert_eq!((view(&app).contig, view(&app).cursor), (0, 101));
+        assert_eq!(app.status, "ABC: c1:101-900 (1 more: c2:5-60)");
+    }
+
+    #[test]
+    fn g_while_annotations_load() {
+        let (mut app, dir) = with_bam();
+        let path = dir.path().join("g.gff3");
+        std::fs::write(&path, NAMED).unwrap();
+        app.enqueue(Command::Bam(BamCmd::Annot { file: path }));
+        // The job is handed out and held back, not run.
+        let held = open_only_held(&mut app);
+        assert!(held.iter().any(|r| matches!(r, Request::Run(_))));
+        assert_eq!(app.session.busy(), Some("reading annotations g.gff3"));
+        for c in "gABC".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "error: annotations are still loading");
+    }
+
+    #[test]
+    fn unknown_name_keeps_the_region_error_and_hints() {
+        let (mut app, _dir) = with_bam();
+        go(&mut app, "XYZ");
+        let plain = app.status.clone();
+        assert!(plain.starts_with("error: "), "{plain}");
+        let (mut app, _dir) = named_app();
+        go(&mut app, "XYZ");
+        assert_eq!(app.status, format!("{plain}; no gene or contig named XYZ"));
+    }
+
+    #[test]
+    fn tab_completes_gene_names_after_contigs() {
+        let (mut app, _dir) = named_app();
+        keys(&mut app, "gA");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "AB");
+        keys(&mut app, "d");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "ABD");
+        press(&mut app, KeyCode::Esc);
+        // c1 c2 c3, and the gene c3: still the contig list.
+        keys(&mut app, "gc");
+        press(&mut app, KeyCode::Tab);
+        assert!(matches!(app.mode, Mode::Contigs(_)));
     }
 
     #[test]
