@@ -40,6 +40,11 @@ struct Cli {
     #[arg(long = "ref", value_name = "FASTA")]
     reference: Option<PathBuf>,
 
+    /// Gene annotations (GFF3, GTF or BED) for the BAM files given (bam annot
+    /// FILE after each)
+    #[arg(long, value_name = "FILE")]
+    annot: Option<PathBuf>,
+
     /// Write the session log here instead of seqpeeq-YYYYMMDD-HHMMSS.log
     #[arg(long, global = true, value_name = "PATH")]
     log: Option<PathBuf>,
@@ -149,7 +154,7 @@ fn run(cli: Cli) -> Result<()> {
             // The files are read once the interface is up, in the
             // background, so a large one does not delay it.
             let mut app = app::App::new(Session::new(log));
-            for command in open_commands(cli.files, cli.kind, cli.reference)? {
+            for command in open_commands(cli.files, cli.kind, cli.reference, cli.annot)? {
                 app.enqueue(command);
             }
             term::run(&mut app).context("the interface stopped")?;
@@ -159,24 +164,37 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 /// The `open` command for each file named on the command line, each BAM
-/// followed by `bam ref` when a reference was given.
+/// followed by `bam ref` when a reference was given and `bam annot` when
+/// annotations were.
 fn open_commands(
     files: Vec<PathBuf>,
     kind: Option<Kind>,
     reference: Option<PathBuf>,
+    annot: Option<PathBuf>,
 ) -> anyhow::Result<Vec<Command>> {
     let mut commands = Vec::new();
     let mut bams = 0;
     for path in files {
         let is_bam = kind.or_else(|| Kind::from_path(&path)) == Some(Kind::Bam);
         commands.push(Command::Open { path, kind });
-        if let (true, Some(file)) = (is_bam, &reference) {
+        if !is_bam {
+            continue;
+        }
+        bams += 1;
+        if let Some(file) = &reference {
             commands.push(Command::Bam(BamCmd::Ref { file: file.clone() }));
-            bams += 1;
+        }
+        if let Some(file) = &annot {
+            commands.push(Command::Bam(BamCmd::Annot { file: file.clone() }));
         }
     }
-    if reference.is_some() && bams == 0 {
-        anyhow::bail!("--ref is for BAM files; none was given");
+    if bams == 0 {
+        if reference.is_some() {
+            anyhow::bail!("--ref is for BAM files; none was given");
+        }
+        if annot.is_some() {
+            anyhow::bail!("--annot is for BAM files; none was given");
+        }
     }
     Ok(commands)
 }
@@ -209,7 +227,7 @@ mod tests {
     fn kind_flag_applies_to_files_given_at_start() {
         let cli = Cli::try_parse_from(["seqpeeq", "x.txt", "--kind", "tree"]).unwrap();
         assert_eq!(
-            open_commands(cli.files, cli.kind, cli.reference).unwrap(),
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot).unwrap(),
             [Command::Open {
                 path: "x.txt".into(),
                 kind: Some(Kind::Tree)
@@ -221,7 +239,7 @@ mod tests {
     fn files_without_kind_flag_are_detected_by_extension() {
         let cli = Cli::try_parse_from(["seqpeeq", "a.fa", "t.nwk"]).unwrap();
         assert_eq!(
-            open_commands(cli.files, cli.kind, cli.reference).unwrap(),
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot).unwrap(),
             [
                 Command::Open {
                     path: "a.fa".into(),
@@ -249,7 +267,7 @@ mod tests {
             })
         };
         assert_eq!(
-            open_commands(cli.files, cli.kind, cli.reference).unwrap(),
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot).unwrap(),
             [
                 open("a.bam"),
                 reference(),
@@ -260,10 +278,42 @@ mod tests {
         );
         let cli = Cli::try_parse_from(["seqpeeq", "t.nwk", "--ref", "r.fa"]).unwrap();
         assert_eq!(
-            open_commands(cli.files, cli.kind, cli.reference)
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot)
                 .unwrap_err()
                 .to_string(),
             "--ref is for BAM files; none was given"
+        );
+    }
+
+    #[test]
+    fn annot_follows_each_bam_after_its_ref() {
+        let cli = Cli::try_parse_from([
+            "seqpeeq", "a.bam", "t.nwk", "--ref", "r.fa", "--annot", "g.gff3",
+        ])
+        .unwrap();
+        let open = |p: &str| Command::Open {
+            path: p.into(),
+            kind: None,
+        };
+        assert_eq!(
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot).unwrap(),
+            [
+                open("a.bam"),
+                Command::Bam(BamCmd::Ref {
+                    file: "r.fa".into()
+                }),
+                Command::Bam(BamCmd::Annot {
+                    file: "g.gff3".into()
+                }),
+                open("t.nwk"),
+            ]
+        );
+        let cli = Cli::try_parse_from(["seqpeeq", "t.nwk", "--annot", "g.gff3"]).unwrap();
+        assert_eq!(
+            open_commands(cli.files, cli.kind, cli.reference, cli.annot)
+                .unwrap_err()
+                .to_string(),
+            "--annot is for BAM files; none was given"
         );
     }
 }

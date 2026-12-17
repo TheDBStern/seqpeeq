@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use jiff::{Timestamp, Zoned};
 
+use crate::annot::Annotations;
 use crate::bam::{BamDoc, BamExport, Contig, Reference};
 use crate::log::stamp;
 use crate::msa::layer::Layer;
@@ -239,6 +240,13 @@ enum Work {
         datasets: Vec<u64>,
         file: PathBuf,
     },
+    /// Read an annotation file, for `bam annot`, for these BAMs, on these
+    /// contigs.
+    BamAnnot {
+        datasets: Vec<u64>,
+        file: PathBuf,
+        contigs: Vec<Contig>,
+    },
     /// Write a BAM region or a stretch of the reference.
     BamExport {
         dataset: u64,
@@ -313,6 +321,16 @@ impl Job {
                     reference: Box::new(reference),
                 })
             }
+            Work::BamAnnot {
+                datasets,
+                file,
+                contigs,
+            } => Annotations::load(&file, &contigs, &self.progress).map(|annotations| {
+                Product::Annotated {
+                    datasets,
+                    annotations: Arc::new(annotations),
+                }
+            }),
         };
         Finished {
             line: self.line,
@@ -352,6 +370,11 @@ fn open_content(input: &Input, progress: &Progress) -> Result<(Content, Vec<Stri
 }
 
 enum Product {
+    /// Annotations read for these BAMs.
+    Annotated {
+        datasets: Vec<u64>,
+        annotations: Arc<Annotations>,
+    },
     /// A reference read for these BAMs.
     Attached {
         datasets: Vec<u64>,
@@ -638,6 +661,37 @@ impl Session {
                 let label = format!("reading {}", file_name(&file));
                 return Ok(self.hand_out(label, line, Work::BamRef { datasets, file }));
             }
+            Command::Bam(BamCmd::Annot { file }) => {
+                let contigs = self.current_bam()?.source().contigs().to_vec();
+                let dataset = self.datasets[self.current.expect("there is a current file")].id;
+                let datasets = self
+                    .stack_of(dataset)
+                    .map_or_else(|| vec![dataset], <[u64]>::to_vec);
+                // Another member already holding this file lends it to the
+                // rest, as for `bam ref`.
+                let held = datasets.iter().filter(|&&id| id != dataset).find_map(|id| {
+                    let doc = self.datasets.iter().find(|d| d.id == *id)?.bam()?;
+                    let annotations = doc.source().annotations()?;
+                    same_file(annotations.path(), &file).then(|| Arc::clone(annotations))
+                });
+                if let Some(annotations) = held {
+                    let finished = Finished {
+                        line,
+                        result: Ok(Product::Annotated {
+                            datasets,
+                            annotations,
+                        }),
+                    };
+                    return self.finish(finished).map(Started::Done);
+                }
+                let label = format!("reading annotations {}", file_name(&file));
+                let work = Work::BamAnnot {
+                    datasets,
+                    file,
+                    contigs,
+                };
+                return Ok(self.hand_out(label, line, work));
+            }
             Command::Bam(mut cmd) if !matches!(cmd, BamCmd::Stack { .. } | BamCmd::Unstack) => {
                 if let BamCmd::ExportReads {
                     names_file: Some(file),
@@ -694,6 +748,37 @@ impl Session {
         let Finished { line, result } = finished;
         let now = (self.clock)();
         match result? {
+            Product::Annotated {
+                datasets,
+                annotations,
+            } => {
+                let open: Vec<u64> = datasets
+                    .into_iter()
+                    .filter(|id| self.datasets.iter().any(|d| d.id == *id))
+                    .collect();
+                if open.is_empty() {
+                    return Err(Error::Invalid(
+                        "the BAM was closed while its annotations were read".to_string(),
+                    ));
+                }
+                if let Some(log) = &mut self.log {
+                    log.record(&line, None, &now)?;
+                }
+                let named = names_joined(&self.names_of(&open));
+                let mut message = String::new();
+                for (i, id) in open.iter().enumerate() {
+                    let doc = self.datasets.iter_mut().find(|d| d.id == *id);
+                    let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
+                        unreachable!("bam annot is handed out for BAMs");
+                    };
+                    let said = bam.set_annotations(Arc::clone(&annotations), &named);
+                    if i == 0 {
+                        message = said;
+                    }
+                }
+                self.history.push(line);
+                Ok(Outcome { message })
+            }
             Product::Attached {
                 datasets,
                 reference,
@@ -888,6 +973,12 @@ impl Session {
                 alignment.shape()
             ),
         })
+    }
+
+    /// The label of the job handed out and not yet finished, such as
+    /// `reading annotations genes.gff3`.
+    pub fn busy(&self) -> Option<&str> {
+        self.busy.as_deref()
     }
 
     fn hand_out(&mut self, label: String, line: String, work: Work) -> Started {

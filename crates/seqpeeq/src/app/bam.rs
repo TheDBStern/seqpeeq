@@ -2,7 +2,9 @@
 //! it hands to worker threads.
 
 use super::*;
-use crate::bam_view::{ContigList, ContigSort, ReadId, pass_bin, serves, zoom_levels};
+use crate::bam_view::{
+    ContigList, ContigSort, ReadId, pass_bin, same_annotations, serves, zoom_levels,
+};
 use crate::ui::bam::BamHit;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use seqpeeq_core::bam::{MIN_CLIP, parse_region};
@@ -151,6 +153,8 @@ pub struct Reading {
     pub want: Want,
     /// Whether a reference was attached when it was asked for.
     pub with_reference: bool,
+    /// The annotations attached when it was asked for.
+    pub annotations: Option<Arc<seqpeeq_core::annot::Annotations>>,
     pub progress: Arc<Progress>,
 }
 
@@ -467,17 +471,23 @@ impl App {
         };
         let shown = view.view_region(length);
         let with_reference = source.reference().is_some();
-        // Reads read before a reference was attached are read again with it.
-        let complete = |reads: bool, had: bool| !reads || !with_reference || had;
+        let annotations = source.annotations();
+        // Reads read before a reference or annotations were attached are
+        // read again with them.
+        let complete = |reads: bool, had: bool, annotated: Option<&Arc<_>>| {
+            !reads || ((!with_reference || had) && same_annotations(annotated, annotations))
+        };
         let loaded = view.loaded.as_ref().is_some_and(|l| {
             let have = (l.window.region, l.window.bin, l.asked_reads);
-            serves(&have, &shown, &want) && complete(l.asked_reads, l.with_reference)
+            serves(&have, &shown, &want)
+                && complete(l.asked_reads, l.with_reference, l.annotations.as_ref())
         });
         let asked = self.reading.as_ref().is_some_and(|r| {
             r.dataset == id
                 && serves(&r.want, &shown, &want)
-                && complete(r.want.2, r.with_reference)
+                && complete(r.want.2, r.with_reference, r.annotations.as_ref())
         });
+        let annotations = annotations.cloned();
         let failed = self.window_failed == Some((id, want));
         if loaded || failed {
             return true;
@@ -506,6 +516,7 @@ impl App {
             generation: view.generation,
             want,
             with_reference,
+            annotations,
             progress,
         });
         false
@@ -1469,6 +1480,89 @@ pub(crate) mod tests {
                 loaded.window.reads.as_ref().unwrap().len()
             );
         }
+    }
+
+    /// A GFF3 of one forward gene on the fixture's c1, CDS 111-390.
+    const ONE_GENE: &str = "c1\t.\tgene\t101\t400\t.\t+\t.\tID=g1;Name=ABC\n\
+         c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=t1;Parent=g1;Name=ABC-201\n\
+         c1\t.\texon\t101\t400\t.\t+\t.\tParent=t1\n\
+         c1\t.\tCDS\t111\t390\t.\t+\t0\tParent=t1\n";
+
+    /// Write `text` to `name` in `dir` and attach it to the current BAM.
+    pub(crate) fn annotate(app: &mut App, dir: &std::path::Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        app.enqueue(Command::Bam(BamCmd::Annot { file: path }));
+    }
+
+    #[test]
+    fn attaching_annotations_reads_the_window_again() {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        let held = open_only(&mut app);
+        assert!(
+            held.iter().any(|r| matches!(r, Request::Window { .. })),
+            "no window asked for"
+        );
+    }
+
+    #[test]
+    fn the_window_carries_codons() {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        settle(&mut app);
+        let loaded = app.bams[&id(&app)].loaded.as_ref().unwrap();
+        assert!(loaded.annotations.is_some());
+        let codons = &loaded.codons[&(0, 0)];
+        let first = codons.iter().find(|c| c.number == 1).expect("codon 1");
+        assert_eq!(first.bases, [111, 112, 113]);
+        let bases = ref_bases("c1", 111, 113);
+        let bases: [u8; 3] = bases.as_bytes().try_into().unwrap();
+        assert_eq!(first.aa, seqpeeq_core::annot::amino(bases));
+    }
+
+    #[test]
+    fn codons_outside_the_window_are_fetched() {
+        let (mut app, dir) = tallied(true);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.left = 501;
+        view.cursor = 501;
+        view.repack();
+        settle(&mut app);
+        let w = app.bams[&id].loaded.as_ref().unwrap().window.region.start;
+        assert!(w > 10, "window from {w}");
+        // Reverse: 22 bases inside read first, so codon 8 is the last of
+        // them and the two outside, below the window.
+        let text = format!(
+            "c1\t.\tmRNA\t{a}\t{d}\t.\t-\t.\tID=t1;Name=R\n\
+             c1\t.\texon\t{a}\t{b}\t.\t-\t.\tParent=t1\n\
+             c1\t.\texon\t{c}\t{d}\t.\t-\t.\tParent=t1\n\
+             c1\t.\tCDS\t{a}\t{b}\t.\t-\t.\tParent=t1\n\
+             c1\t.\tCDS\t{c}\t{d}\t.\t-\t0\tParent=t1\n",
+            a = w - 5,
+            b = w - 4,
+            c = w + 10,
+            d = w + 31,
+        );
+        annotate(&mut app, dir.path(), "r.gff3", &text);
+        settle(&mut app);
+        let loaded = app.bams[&id].loaded.as_ref().unwrap();
+        assert_eq!(loaded.window.region.start, w);
+        let codon = loaded.codons[&(0, 0)]
+            .iter()
+            .find(|c| c.number == 8)
+            .expect("codon 8");
+        assert_eq!(codon.bases, [w + 10, w - 4, w - 5]);
+        let forward = |p: u64| ref_bases("c1", p, p).as_bytes()[0];
+        let complement = |b: u8| match b {
+            b'A' => b'T',
+            b'T' => b'A',
+            b'C' => b'G',
+            _ => b'C',
+        };
+        let seq = codon.bases.map(|p| complement(forward(p)));
+        assert_eq!(codon.aa, seqpeeq_core::annot::amino(seq));
     }
 
     /// Run the queued open, and hold back every other request.

@@ -5,8 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use std::collections::HashMap;
+
 use seqpeeq_core::Progress;
-use seqpeeq_core::bam::{RefSlice, Sample, Tally};
+use seqpeeq_core::annot::{Annotations, Codon, codons};
+use seqpeeq_core::bam::{RefSlice, Reference, Region, Sample, Tally};
 
 use crate::app::{Done, Request};
 use crate::bam_view::{Loaded, PASS_BINS, READS_LIMIT};
@@ -153,6 +156,13 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                         ),
                         None => (None, Vec::new()),
                     };
+                    let annotations = source.annotations().cloned();
+                    let codons = match (&annotations, &reference, source.reference()) {
+                        (Some(annotations), Some(bases), Some(fasta)) if reads => {
+                            window_codons(annotations, fasta, name, &region, bases)
+                        }
+                        _ => HashMap::new(),
+                    };
                     Box::new(Loaded {
                         window,
                         asked_reads: reads,
@@ -160,6 +170,8 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                         with_reference: source.reference().is_some(),
                         tally,
                         edits,
+                        annotations,
+                        codons,
                     })
                 });
             send(Done::Window {
@@ -235,6 +247,35 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
             progress,
         }),
     }
+}
+
+/// The codons over `region` of every transcript there, by gene and
+/// transcript index. Bases come from `bases`, the reference across the
+/// region, or else (a codon split across an intron reaching out of it)
+/// from `fasta`.
+fn window_codons(
+    annotations: &Annotations,
+    fasta: &Reference,
+    name: &str,
+    region: &Region,
+    bases: &[u8],
+) -> HashMap<(usize, usize), Vec<Codon>> {
+    let mut out = HashMap::new();
+    let mut base = |pos: u64| -> Option<u8> {
+        match pos.checked_sub(region.start) {
+            Some(i) if pos <= region.end => bases.get(i as usize).copied(),
+            _ => fasta.fetch(name, pos, pos).ok()?.first().copied(),
+        }
+    };
+    for g in annotations.overlapping(region.contig, region.start, region.end) {
+        for (t, transcript) in annotations.genes()[g].transcripts.iter().enumerate() {
+            let found = codons(transcript, region.start, region.end, &mut base);
+            if !found.is_empty() {
+                out.insert((g, t), found);
+            }
+        }
+    }
+    out
 }
 
 impl Worker {

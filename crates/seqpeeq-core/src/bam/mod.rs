@@ -27,6 +27,7 @@ use noodles::bam;
 use noodles::csi::BinningIndex as _;
 use noodles::sam;
 
+use crate::annot::Annotations;
 use crate::progress::Progress;
 use crate::{Error, Result};
 
@@ -85,6 +86,7 @@ pub struct BamSource {
     /// Reads placed nowhere, from the index; `None` when it keeps no count.
     unplaced: Option<u64>,
     reference: Option<Arc<Reference>>,
+    annotations: Option<Arc<Annotations>>,
 }
 
 impl BamDoc {
@@ -140,6 +142,7 @@ impl BamDoc {
                 contigs,
                 unplaced,
                 reference: None,
+                annotations: None,
             },
             notes: note.into_iter().collect(),
         })
@@ -200,6 +203,20 @@ impl BamDoc {
         self.source.reference = Some(Arc::new(reference));
         message
     }
+
+    /// Use `annotations` from now on. Returns what the message says,
+    /// `named` being the BAM or BAMs it went to:
+    /// `attached genes.gff3 to reads.bam (2 genes, 2 transcripts on 2 contigs)`.
+    pub(crate) fn set_annotations(&mut self, annotations: Arc<Annotations>, named: &str) -> String {
+        let summary = annotations.summary();
+        let file = crate::annot::file_name(annotations.path());
+        let holds = summary
+            .strip_prefix(&format!("{file}: "))
+            .unwrap_or(&summary);
+        let message = format!("attached {file} to {named} ({holds})");
+        self.source.annotations = Some(annotations);
+        message
+    }
 }
 
 impl BamSource {
@@ -214,6 +231,11 @@ impl BamSource {
     /// The reference attached with `bam ref`, if any.
     pub fn reference(&self) -> Option<&Reference> {
         self.reference.as_deref()
+    }
+
+    /// The annotations attached with `bam annot`, if any.
+    pub fn annotations(&self) -> Option<&Arc<Annotations>> {
+        self.annotations.as_ref()
     }
 
     /// The BAM's name without its folder, for messages.

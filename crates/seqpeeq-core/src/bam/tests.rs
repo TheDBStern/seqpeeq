@@ -2643,3 +2643,133 @@ fn bam_ref_again_on_a_lone_bam_reads_the_file_again() {
         "the file was not read again"
     );
 }
+
+/// A GFF3 of two genes on the fixture's contigs, `genes.gff3` in `dir`.
+fn genes_gff(dir: &Path) -> PathBuf {
+    let path = dir.join("genes.gff3");
+    fs::write(
+        &path,
+        "##gff-version 3\n\
+         c1\t.\tgene\t101\t400\t.\t+\t.\tID=g1;Name=ABC\n\
+         c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=t1;Parent=g1;Name=ABC-201\n\
+         c1\t.\texon\t101\t400\t.\t+\t.\tParent=t1\n\
+         c1\t.\tCDS\t111\t390\t.\t+\t0\tParent=t1\n\
+         c2\t.\tgene\t10\t90\t.\t-\t.\tID=g2;Name=XYZ\n",
+    )
+    .unwrap();
+    path
+}
+
+/// The path of the annotations attached to the BAM at `index`, if any.
+fn annotations_path(s: &Session, index: usize) -> Option<PathBuf> {
+    let bam = s.datasets()[index].bam().unwrap();
+    bam.source().annotations().map(|a| a.path().to_path_buf())
+}
+
+#[test]
+fn bam_annot_attaches_to_a_lone_bam() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let genes = genes_gff(data.path());
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let line = format!("bam annot {}", genes.display());
+    let out = ex(&mut s, &line).unwrap();
+    assert_eq!(
+        out.message,
+        "attached genes.gff3 to reads.bam (2 genes, 2 transcripts on 2 contigs)"
+    );
+    assert_eq!(annotations_path(&s, 0), Some(genes));
+    assert_eq!(s.history().last().unwrap(), &line);
+}
+
+#[test]
+fn bam_annot_attaches_to_the_stack() {
+    let (data, cache) = dirs();
+    let (mut s, _f) = stacked_copy(data.path(), cache.path());
+    let genes = genes_gff(data.path());
+    let out = ex(&mut s, &format!("bam annot {}", genes.display())).unwrap();
+    assert!(
+        out.message
+            .starts_with("attached genes.gff3 to reads.bam and b.bam ("),
+        "{}",
+        out.message
+    );
+    let of = |i: usize| {
+        s.datasets()[i]
+            .bam()
+            .unwrap()
+            .source()
+            .annotations()
+            .cloned()
+    };
+    let (a, b) = (of(0).unwrap(), of(1).unwrap());
+    assert!(std::sync::Arc::ptr_eq(&a, &b), "read once for the stack");
+}
+
+#[test]
+fn bam_annot_is_a_background_job_that_says_what_it_reads() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let genes = genes_gff(data.path());
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let cmd = Command::parse_line(&format!("bam annot {}", genes.display())).unwrap();
+    let Started::Running(job) = s.start(cmd).unwrap() else {
+        panic!("not read in the background");
+    };
+    assert_eq!(job.label(), "reading annotations genes.gff3");
+    assert_eq!(s.busy(), Some("reading annotations genes.gff3"));
+    s.finish(job.run()).unwrap();
+    assert_eq!(s.busy(), None);
+}
+
+#[test]
+fn a_second_bam_annot_replaces_the_first() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let genes = genes_gff(data.path());
+    let other = data.path().join("other.bed");
+    fs::write(&other, "c3\t0\t50\tQ\n").unwrap();
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    ex(&mut s, &format!("bam annot {}", genes.display())).unwrap();
+    ex(&mut s, &format!("bam annot {}", other.display())).unwrap();
+    assert_eq!(annotations_path(&s, 0), Some(other));
+}
+
+#[test]
+fn bam_annot_replays() {
+    let (data, cache) = dirs();
+    let log = data.path().join("s.log");
+    let f = fixture(data.path());
+    let genes = genes_gff(data.path());
+    let mut s = Session::new(Some(crate::SessionLog::new(log.clone())));
+    s.set_cache_dir(cache.path().to_path_buf());
+    open(&mut s, &f.bam).unwrap();
+    ex(&mut s, &format!("bam annot {}", genes.display())).unwrap();
+    let text = fs::read_to_string(&log).unwrap();
+    let mut again = session(cache.path());
+    crate::replay(&text, &mut again).unwrap();
+    let bam = again.datasets()[0].bam().unwrap();
+    assert_eq!(bam.source().annotations().unwrap().genes().len(), 2);
+}
+
+#[test]
+fn bam_annot_of_a_file_with_no_gene_on_the_bam_fails() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let bad = data.path().join("bad.bed");
+    fs::write(&bad, "scaffold_1\t0\t50\tQ\n").unwrap();
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let error = ex(&mut s, &format!("bam annot {}", bad.display()))
+        .err()
+        .unwrap()
+        .to_string();
+    assert!(
+        error.contains("no gene is on a contig of the BAM"),
+        "{error}"
+    );
+    assert_eq!(annotations_path(&s, 0), None);
+}

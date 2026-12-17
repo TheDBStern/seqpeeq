@@ -115,7 +115,7 @@ impl BamExport {
                     clip: *clip,
                 },
             )?))),
-            BamCmd::Ref { .. } | BamCmd::Stack { .. } | BamCmd::Unstack => {
+            BamCmd::Ref { .. } | BamCmd::Annot { .. } | BamCmd::Stack { .. } | BamCmd::Unstack => {
                 unreachable!("only exports are planned here")
             }
         }

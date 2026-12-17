@@ -5,6 +5,10 @@
 use crate::elsewhere::ElsewhereList;
 use crate::read_axis::AxisView;
 use std::cmp::{Ordering, Reverse};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use seqpeeq_core::annot::{Annotations, Codon};
 
 use seqpeeq_core::bam::{Contig, Edit, MIN_CLIP, Place, Read, Region, Tally, Window};
 
@@ -341,6 +345,22 @@ pub struct Loaded {
     /// Each read's edits, in the order of the window's reads; empty
     /// without reads. `None` for a read nothing says the reference of.
     pub edits: Vec<Option<Vec<(u64, Edit)>>>,
+    /// The annotations attached when it was read.
+    pub annotations: Option<Arc<Annotations>>,
+    /// The codons over the window of each transcript there, by gene and
+    /// transcript index; only with reads and a reference that has the
+    /// contig.
+    #[allow(dead_code)] // Until amino acids are drawn (task 6).
+    pub codons: HashMap<(usize, usize), Vec<Codon>>,
+}
+
+/// Whether two views of the attached annotations are the same ones.
+pub fn same_annotations(a: Option<&Arc<Annotations>>, b: Option<&Arc<Annotations>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// A view opened over the reference view, drawn in its place.
@@ -1123,6 +1143,8 @@ pub(crate) mod tests {
             with_reference: false,
             tally: None,
             edits: Vec::new(),
+            annotations: None,
+            codons: HashMap::new(),
         });
     }
 
