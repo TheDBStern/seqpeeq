@@ -771,7 +771,11 @@ impl Session {
                     let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
                         unreachable!("bam annot is handed out for BAMs");
                     };
-                    let said = bam.set_annotations(Arc::clone(&annotations), &named);
+                    // A member may hold the same contigs in another order.
+                    let own = annotations
+                        .on_contigs(bam.source().contigs())
+                        .expect("a stack's members share their contigs");
+                    let said = bam.set_annotations(own, &named);
                     if i == 0 {
                         message = said;
                     }

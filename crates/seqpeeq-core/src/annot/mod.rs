@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::bam::{Contig, grouped};
 use crate::progress::Progress;
@@ -86,6 +87,8 @@ pub struct Annotations {
     names: HashMap<String, Vec<usize>>,
     /// Distinct gene names, sorted case-insensitively.
     sorted_names: Vec<(String, String)>,
+    /// The names of the BAM's contigs, which `Gene::contig` counts in.
+    contig_names: Vec<String>,
     notes: Vec<String>,
 }
 
@@ -115,7 +118,13 @@ fn is_data(line: &str) -> bool {
 impl Annotations {
     /// Index `genes`, sorted by contig then start, on a BAM of `contigs`
     /// contigs.
-    fn indexed(path: &Path, genes: Vec<Gene>, contigs: usize, notes: Vec<String>) -> Annotations {
+    fn indexed(
+        path: &Path,
+        genes: Vec<Gene>,
+        contig_names: Vec<String>,
+        notes: Vec<String>,
+    ) -> Annotations {
+        let contigs = contig_names.len();
         let mut by_contig = vec![0..0; contigs];
         let mut longest = vec![0u64; contigs];
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
@@ -159,8 +168,47 @@ impl Annotations {
             longest,
             names,
             sorted_names,
+            contig_names,
             notes,
         }
+    }
+
+    /// These annotations for a BAM of `contigs`: the same, or, for a BAM
+    /// with the same contigs in another order (a stack allows it), a copy
+    /// with each gene on its contig there. `None` when a contig of these
+    /// is not among `contigs`.
+    pub(crate) fn on_contigs(self: &Arc<Self>, contigs: &[Contig]) -> Option<Arc<Annotations>> {
+        let same = contigs.len() == self.contig_names.len()
+            && contigs
+                .iter()
+                .zip(&self.contig_names)
+                .all(|(c, n)| &c.name == n);
+        if same {
+            return Some(Arc::clone(self));
+        }
+        let index: HashMap<&str, usize> = contigs
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.name.as_str(), i))
+            .collect();
+        let to: Vec<Option<usize>> = self
+            .contig_names
+            .iter()
+            .map(|n| index.get(n.as_str()).copied())
+            .collect();
+        let mut genes = self.genes.clone();
+        for gene in &mut genes {
+            gene.contig = to[gene.contig]?;
+        }
+        // Stable: genes at one place keep their order.
+        genes.sort_by_key(|g| (g.contig, g.start));
+        let names = contigs.iter().map(|c| c.name.clone()).collect();
+        Some(Arc::new(Annotations::indexed(
+            &self.path,
+            genes,
+            names,
+            self.notes.clone(),
+        )))
     }
 
     /// Read an annotation file, plain or gzipped, keeping the genes on

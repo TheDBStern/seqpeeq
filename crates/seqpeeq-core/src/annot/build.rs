@@ -499,7 +499,8 @@ impl<'a> Builder<'a> {
                 plural(self.skipped as usize, "line")
             ));
         }
-        Ok(Annotations::indexed(path, genes, self.contigs.len(), notes))
+        let names = self.contigs.iter().map(|c| c.name.clone()).collect();
+        Ok(Annotations::indexed(path, genes, names, notes))
     }
 }
 

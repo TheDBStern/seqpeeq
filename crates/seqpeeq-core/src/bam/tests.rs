@@ -2773,3 +2773,40 @@ fn bam_annot_of_a_file_with_no_gene_on_the_bam_fails() {
     );
     assert_eq!(annotations_path(&s, 0), None);
 }
+
+#[test]
+fn bam_annot_maps_genes_to_each_members_own_contigs() {
+    let (data, cache) = dirs();
+    let f = fixture(data.path());
+    let genes = genes_gff(data.path());
+    let mut s = session(cache.path());
+    open(&mut s, &f.bam).unwrap();
+    let other = header_bam(
+        data.path(),
+        "b.bam",
+        &[("c3", 300), ("c1", 1000), ("c2", 500)],
+    );
+    open(&mut s, &other).unwrap();
+    // From b.bam, whose c1 is its second contig.
+    ex(&mut s, &format!("bam annot {}", genes.display())).unwrap();
+    let contig_of = |s: &Session, index: usize, gene: &str| {
+        let bam = s.datasets()[index].bam().unwrap();
+        let source = bam.source();
+        let a = source.annotations().unwrap();
+        let g = a.genes().iter().find(|g| g.name == gene).unwrap();
+        source.contigs()[g.contig].name.clone()
+    };
+    for index in 0..2 {
+        assert_eq!(contig_of(&s, index, "ABC"), "c1", "member {index}");
+        assert_eq!(contig_of(&s, index, "XYZ"), "c2", "member {index}");
+    }
+    let bam = s.datasets()[0].bam().unwrap();
+    let a = bam.source().annotations().unwrap();
+    assert_eq!(a.overlapping(0, 150, 150).len(), 1, "ABC on reads.bam's c1");
+    // Lent again from reads.bam to b.bam.
+    ex(&mut s, "use 1").unwrap();
+    ex(&mut s, &format!("bam annot {}", genes.display())).unwrap();
+    for index in 0..2 {
+        assert_eq!(contig_of(&s, index, "ABC"), "c1", "member {index}");
+    }
+}
