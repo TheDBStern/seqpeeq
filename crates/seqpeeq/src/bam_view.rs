@@ -413,7 +413,6 @@ pub struct Loaded {
     /// The codons over the window of each transcript there, by gene and
     /// transcript index; only with reads and a reference that has the
     /// contig.
-    #[allow(dead_code)] // Until amino acids are drawn (task 6).
     pub codons: HashMap<(usize, usize), Vec<Codon>>,
 }
 

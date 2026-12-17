@@ -14,7 +14,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::app::{App, Mode};
 use crate::bam_view::{
     BamView, ContigList, ContigSort, GenePack, Loaded, READS_WIDTH, ReadId, details, pack_genes,
-    read_kind,
+    read_kind, same_annotations,
 };
 use crate::palette;
 
@@ -594,6 +594,86 @@ pub fn knows_reference(app: &App) -> bool {
     doc.source().reference().is_some() || reads.is_empty() || reads.iter().any(|r| r.md.is_some())
 }
 
+/// What the status line says about amino acids that `t` asked for and
+/// cannot be drawn.
+pub fn amino_hint(app: &App) -> Option<&'static str> {
+    let (_, doc, view) = app.bam()?;
+    if !view.amino {
+        return None;
+    }
+    if doc.source().reference().is_none() {
+        Some("amino acids need a reference (bam ref FILE)")
+    } else if view.per_col > 1 {
+        Some("zoom in for amino acids")
+    } else {
+        None
+    }
+}
+
+/// Draw one codon's three cells on row `y`: its letter on its middle
+/// base, on a background that alternates from codon to codon.
+fn draw_codon(
+    buf: &mut Buffer,
+    area: Rect,
+    view: &BamView,
+    y: u16,
+    bases: [u64; 3],
+    aa: u8,
+    odd: bool,
+) {
+    let bg = if odd {
+        palette::CODON_B
+    } else {
+        palette::CODON_A
+    };
+    for (i, pos) in bases.into_iter().enumerate() {
+        let Some(col) = view.col_of(pos).filter(|&c| c < area.width as usize) else {
+            continue;
+        };
+        let (ch, style) = match (i, aa) {
+            (1, b'M') => ('M', palette::START),
+            (1, b'*') => ('*', palette::STOP_AA),
+            (1, aa) => (aa as char, palette::AMINO),
+            _ => (' ', Style::new()),
+        };
+        put(buf, area.x + col as u16, y, ch, style.bg(bg));
+    }
+}
+
+/// Three rows of amino acids, frames +1, +2 and +3 of the forward strand
+/// (codons starting at positions 1, 2 and 3 on), labelled on their left.
+fn draw_frames(
+    buf: &mut Buffer,
+    area: Rect,
+    view: &BamView,
+    length: u64,
+    bases: &HashMap<u64, u8>,
+) {
+    let label = 3;
+    for frame in 0..area.height.min(3) {
+        let y = area.y + frame;
+        let (left, end) = (view.left, view.end(length));
+        // The first codon of this frame reaching into view.
+        let offset = u64::from(frame) + 1;
+        let mut start = left.saturating_sub(2).max(offset);
+        start += (3 - (start - offset) % 3) % 3;
+        while start <= end {
+            let codon = [start, start + 1, start + 2];
+            let seq = codon.map(|p| bases.get(&p).copied());
+            if let [Some(a), Some(b), Some(c)] = seq {
+                let aa = seqpeeq_core::annot::amino([a, b, c]);
+                let odd = (start - offset) / 3 % 2 == 1;
+                draw_codon(buf, area, view, y, codon, aa, odd);
+            }
+            start += 3;
+        }
+        let text = format!("+{}", frame + 1);
+        let blank = " ".repeat(label.min(area.width as usize));
+        buf.set_stringn(area.x, y, &blank, label, Style::new());
+        buf.set_stringn(area.x, y, &text, label, dim());
+    }
+}
+
 pub fn draw_bam(frame: &mut Frame, app: &App, area: Rect) {
     let Some((dataset, doc, view)) = app.bam() else {
         return;
@@ -608,6 +688,7 @@ pub fn draw_bam(frame: &mut Frame, app: &App, area: Rect) {
     draw_ruler(buf, layout.ruler, view, length);
     let bases = bases_shown(view, length);
     draw_reference(buf, layout.reference, view, length, &bases);
+    draw_frames(buf, layout.frames, view, length, &bases);
     draw_genes(buf, layout.genes, view, source, pack.as_ref());
     draw_coverage(buf, layout.coverage, view, source, pass);
     draw_reads(buf, layout.reads, view, length, &bases);
@@ -648,6 +729,7 @@ pub fn draw_stack(frame: &mut Frame, app: &App, members: &[u64], area: Rect) {
     draw_ruler(buf, layout.ruler, view, length);
     let bases = bases_shown(view, length);
     draw_reference(buf, layout.reference, view, length, &bases);
+    draw_frames(buf, layout.frames, view, length, &bases);
     draw_genes(buf, layout.genes, view, source, pack.as_ref());
     let mut focused_reads = layout.ruler;
     for ((member, doc, member_view), rows) in shown.iter().zip(&layout.members) {
@@ -959,6 +1041,12 @@ fn draw_genes(
     let length = source.contigs()[view.contig].length;
     let cols = (area.width as usize).min(view.cols() as usize);
     let style = Style::new().fg(palette::GENE);
+    let codons = view
+        .loaded
+        .as_ref()
+        .filter(|_| view.amino && view.per_col == 1)
+        .filter(|l| same_annotations(l.annotations.as_ref(), Some(annotations)))
+        .map(|l| &l.codons);
     for (r, row) in pack.rows.iter().enumerate().take(area.height as usize) {
         let y = area.y + r as u16;
         for &(g, t) in row {
@@ -989,6 +1077,21 @@ fn draw_genes(
                     '─'
                 };
                 put(buf, area.x + col as u16, y, ch, style);
+            }
+            // Its amino acids, at a base a column, from codons read with
+            // the annotations attached now.
+            if let Some(codons) = codons.and_then(|c| c.get(&(g, t))) {
+                for codon in codons {
+                    draw_codon(
+                        buf,
+                        area,
+                        view,
+                        y,
+                        codon.bases,
+                        codon.aa,
+                        codon.number % 2 == 0,
+                    );
+                }
             }
             // The name, on the left when there is room.
             let name = match view.all_transcripts {
@@ -2404,6 +2507,136 @@ c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
         assert_eq!(l.genes.height, 3);
         let last = &rows(&terminal)[l.genes.bottom() as usize - 1];
         assert!(last.ends_with("+7 genes"), "{last}");
+    }
+
+    /// The fixture's c1 bases at `positions`, as a codon.
+    fn codon_at(positions: [u64; 3], reverse: bool) -> u8 {
+        let base = |p: u64| ref_bases("c1", p, p).as_bytes()[0];
+        let complement = |b: u8| match b {
+            b'A' => b'T',
+            b'T' => b'A',
+            b'C' => b'G',
+            _ => b'C',
+        };
+        let codon = positions.map(|p| {
+            if reverse {
+                complement(base(p))
+            } else {
+                base(p)
+            }
+        });
+        seqpeeq_core::annot::amino(codon)
+    }
+
+    /// The character at column `col` of screen row `y`.
+    fn char_at(
+        terminal: &ratatui::Terminal<ratatui::backend::TestBackend>,
+        col: u16,
+        y: u16,
+    ) -> char {
+        terminal.backend().buffer()[(col, y)]
+            .symbol()
+            .chars()
+            .next()
+            .unwrap()
+    }
+
+    fn amino_on(app: &mut App) {
+        let id = id(app);
+        app.bams.get_mut(&id).unwrap().amino = true;
+    }
+
+    #[test]
+    fn amino_acids_on_both_strands() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        amino_on(&mut app);
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        let (abc, xyz) = (l.genes.y, l.genes.y + 1);
+        // ABC-201's first codon, 111-113, has its letter on 112 (column
+        // 11); codon 7 is split, 129 130 | 161, its letter on 130.
+        let aa = |positions, reverse| codon_at(positions, reverse) as char;
+        assert_eq!(char_at(&terminal, 11, abc), aa([111, 112, 113], false));
+        assert_eq!(char_at(&terminal, 10, abc), ' ');
+        assert_eq!(char_at(&terminal, 29, abc), aa([129, 130, 161], false));
+        // XYZ-201 reads down from 172: codon 1 is 172 171 170.
+        assert_eq!(char_at(&terminal, 70, xyz), aa([172, 171, 170], true));
+        // Alternate codons alternate their backgrounds.
+        let bg = |col: u16| terminal.backend().buffer()[(col, abc)].bg;
+        assert_ne!(bg(11), bg(14));
+        assert_eq!(bg(11), bg(17));
+    }
+
+    #[test]
+    fn amino_acids_only_at_base_level() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        amino_on(&mut app);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.per_col = 2;
+        view.left = 101;
+        view.repack();
+        settle(&mut app);
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        // 111-112 is coding.
+        assert_eq!(char_at(&terminal, 5, l.genes.y), '█');
+        let screen = rows(&terminal).join("\n");
+        assert!(screen.contains("zoom in for amino acids"), "{screen}");
+    }
+
+    #[test]
+    fn amino_acids_need_a_reference() {
+        let (mut app, dir) = with_bam();
+        crate::app::bam::tests::annotate(&mut app, dir.path(), "genes.gff3", GENES);
+        settle(&mut app);
+        sized(&mut app, 80, 16);
+        base_level_at(&mut app, 101);
+        amino_on(&mut app);
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        assert_eq!(char_at(&terminal, 11, l.genes.y), '█');
+        let screen = rows(&terminal).join("\n");
+        assert!(
+            screen.contains("amino acids need a reference (bam ref FILE)"),
+            "{screen}"
+        );
+    }
+
+    #[test]
+    fn three_frames_without_annotations() {
+        let (mut app, _dir) = bam_at(101, true);
+        sized(&mut app, 80, 16);
+        base_level_at(&mut app, 101);
+        amino_on(&mut app);
+        let terminal = render(&app, 80, 16);
+        insta::assert_snapshot!(terminal.backend());
+        let l = layout_of(&app);
+        assert_eq!(l.frames.height, 3);
+        let screen = rows(&terminal);
+        for (i, label) in ["+1", "+2", "+3"].iter().enumerate() {
+            let row = &screen[l.frames.y as usize + i];
+            assert!(row.starts_with(label), "{row}");
+        }
+        // Frame +1's codons start at positions 1, 4, 7, …: 103-105 has
+        // its letter on 104 (column 3).
+        let aa = |positions| codon_at(positions, false) as char;
+        assert_eq!(char_at(&terminal, 3, l.frames.y), aa([103, 104, 105]));
+        assert_eq!(char_at(&terminal, 4, l.frames.y + 1), aa([104, 105, 106]));
+        assert_eq!(char_at(&terminal, 5, l.frames.y + 2), aa([105, 106, 107]));
+    }
+
+    #[test]
+    fn stale_codons_are_not_drawn() {
+        let (mut app, _dir) = genes_at(101, GENES);
+        amino_on(&mut app);
+        let id = id(&app);
+        let loaded = app.bams.get_mut(&id).unwrap().loaded.as_mut().unwrap();
+        loaded.annotations = None;
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        assert_eq!(char_at(&terminal, 11, l.genes.y), '█');
     }
 
     #[test]

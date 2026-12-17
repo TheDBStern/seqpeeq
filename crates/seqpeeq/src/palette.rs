@@ -195,6 +195,21 @@ pub const GENE: Color = Color::Indexed(75);
 /// A gene's name on the gene track.
 pub const GENE_LABEL: Color = Color::Indexed(252);
 
+/// The backgrounds of alternate codons.
+pub const CODON_A: Color = Color::Indexed(237);
+pub const CODON_B: Color = Color::Indexed(239);
+
+/// A codon's amino acid.
+pub const AMINO: Style = Style::new().fg(Color::Indexed(255));
+
+/// A methionine, which may start a protein.
+pub const START: Style = Style::new()
+    .fg(Color::Indexed(46))
+    .add_modifier(Modifier::BOLD);
+
+/// A stop codon.
+pub const STOP_AA: Style = Style::new().bg(Color::Indexed(STOP)).fg(Color::Indexed(16));
+
 #[cfg(test)]
 mod tests {
     use super::*;

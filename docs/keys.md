@@ -146,6 +146,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `coords drag` | select a region |
 | `coverage` | click: allele counts |
 | `n N` | genes, all transcripts |
+| `t` | amino acids |
 | `genes` | click: gene details |
 | `e` | export reads |
 | `E` | export reference |

@@ -411,8 +411,12 @@ pub fn info_text(app: &App) -> (String, String) {
         let clips = bam::clip_text(view, contig.length)
             .map(|s| format!("  ·  {s}"))
             .unwrap_or_default();
+        // Why `t` shows nothing, before what may be cut off.
+        let amino = bam::amino_hint(app)
+            .map(|hint| format!("  {hint}"))
+            .unwrap_or_default();
         left = format!(
-            "{}:{}{depth}  column = {} bp{sampled}{differs}{clips}",
+            "{}:{}{depth}  column = {} bp{amino}{sampled}{differs}{clips}",
             contig.name, view.cursor, view.per_col
         );
         if !view.over.is_empty() {
@@ -813,6 +817,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("coords drag", "select a region"),
     ("coverage", "click: allele counts"),
     ("n N", "genes, all transcripts"),
+    ("t", "amino acids"),
     ("genes", "click: gene details"),
     ("e", "export reads"),
     ("E", "export reference"),
@@ -2815,6 +2820,7 @@ pub(crate) mod tests {
     fn the_bam_help_has_the_gene_keys() {
         for row in [
             ("n N", "genes, all transcripts"),
+            ("t", "amino acids"),
             ("genes", "click: gene details"),
         ] {
             assert!(HELP_BAM.contains(&row), "{row:?}");

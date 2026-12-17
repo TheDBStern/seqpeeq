@@ -694,6 +694,7 @@ impl App {
             }
             KeyCode::Char('n') => view.show_genes = !view.show_genes,
             KeyCode::Char('N') => view.all_transcripts = !view.all_transcripts,
+            KeyCode::Char('t') => view.amino = !view.amino,
             KeyCode::Char(' ') => {
                 if let Some(read) = view.cursor_read().map(ReadId::of) {
                     view.select(read);
@@ -1539,6 +1540,15 @@ pub(crate) mod tests {
         assert_eq!(layout_of(&mut app).genes.height, 0);
         press(&mut app, KeyCode::Char('n'));
         assert_eq!(layout_of(&mut app).genes.height, 1);
+    }
+
+    #[test]
+    fn t_toggles_amino_acids() {
+        let (mut app, _dir) = one_gene_app();
+        press(&mut app, KeyCode::Char('t'));
+        assert!(view(&app).amino);
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!view(&app).amino);
     }
 
     #[test]
