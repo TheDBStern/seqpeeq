@@ -227,9 +227,9 @@ a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0
 along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
 **Genes.** `:bam annot FILE` (or `--annot FILE` on the command line) attaches gene annotations: GFF3, GTF or BED
-(BED3 to BED12), plain or gzipped. The file is read once, in the background; contig names match the BAM's with or
-without a `chr` prefix (and `chrM` matches `MT`). Genes show under the reference, one row each, for the gene's main
-transcript: MANE Select, else Ensembl canonical, else the longest coding sequence.
+(BED3 to BED12), plain or gzipped. Contig names should match those in the BAM with or
+without a `chr` prefix (and `chrM` matches `MT`). Genes are shown under the reference, one row each, for the gene's main
+transcript.
 
 | Mark | Description |
 |---|---|
@@ -241,18 +241,12 @@ transcript: MANE Select, else Ensembl canonical, else the longest coding sequenc
 `n` hides and shows the track, and `N` shows every transcript instead of each gene's main one. A click on a gene shows
 it on the details line: `ABC · gene:G1 · protein_coding · chr1:101-400 (+) · ABC-201 · 2 exons, 2 CDS`.
 
-**Amino acids.** At one base a column, with a reference attached, `t` writes each codon's amino acid on its middle base,
-alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and
-read the reverse strand for reverse-strand genes. Coding sequences are read in the standard genetic code, or the
-vertebrate mitochondrial one where the file says `transl_table=2`; a coding sequence naming another table, or on a
-mitochondrion (`chrM`, `MT`) with no table named, gets no amino acids rather than wrong ones. Without annotations, `t` shows the three reading frames of the forward
-strand (`+1`, `+2`, `+3`). Zoomed out, or with no reference, the status line says why there are none.
+**Amino acids.** At one base a column, with a reference attached, `t` shows each codon's amino acid at the middle base,
+alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and strand. Coding sequences are read in the standard genetic code, or the vertebrate mitochondrial one if the file says `transl_table=2`; Without annotations, `t` shows the three reading frames of the forward strand (`+1`, `+2`, `+3`).
 
-**Variant effects.** With annotations, the allele counts from a click on the coverage row end with what the most
-common other base does to each transcript there: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
+With annotations, the allele counts from clicking on the coverage row the amino acid change implied by the most common base: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
 synonymous change, `p.M1?` for a lost start), or where it falls: `5′UTR`, `3′UTR`, `intron`, `splice` (the first or
-last two bases of an intron) or `exon`. Only the main transcripts are named, or every transcript with `N`; those that
-do not fit are counted (`+2 more`), and counts of nothing (`del 0`, `ins 0`, `clip 0`) are left out to make room. Indels and changes of several bases in one codon are not translated.
+last two bases of an intron) or `exon`. Pressing `N` show all transcripts (only the main one is shown by default). Indels and changes of several bases in one codon are not translated.
 
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.
 

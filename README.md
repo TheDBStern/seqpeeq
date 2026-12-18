@@ -169,9 +169,8 @@ See [Keys](docs/keys.md) for how variants are counted.
 
 ![Reads zoomed out with the reference: variants colored, and the counts at the half-and-half SNP](docs/screens/bam-variants.svg)
 
-**Genes and amino acids.** `--annot` attaches gene annotations (GFF3, GTF or BED, plain or gzipped). Genes show
-under the reference, and `t` writes the amino acids along their coding sequences. A click on the coverage row says what
-a variant does there: below, the SNP at `chr1:1,020` turns codon 7 of `alpha` into a stop. `g alpha` goes to a gene.
+**Genes and amino acids.** `--annot` attaches gene annotations (GFF3, GTF or BED, plain or gzipped). Genes are shown
+under the reference, and `t` shows the amino acids along their coding sequences. Clicking the coverage row displays the variant effect on the amino-acid: below, the SNP at `chr1:1,020` turns codon 7 of `alpha` into a stop. `g` jumps to a gene by name.
 
 ```sh
 seqpeeq examples/reads.bam --ref examples/ref.fa --annot examples/genes.gff3
