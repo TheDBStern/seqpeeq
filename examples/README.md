@@ -8,6 +8,7 @@ Small, simulated files for trying seqpeeq. Every file is written by
 | `aln.fa` | 24 sequences × 900 columns in five lineages (`Alpha_2019.1` … `Omicron_2021.5`). Columns 301–309 are a gap in every `Omicron` row, columns 611–622 a gap in every row but `Delta`, and columns 881–900 a gap in every `Beta` and `Gamma` row. |
 | `tree.nwk` | The tree the alignment was made from, with branch lengths and some support values. Its tips are the alignment's names, so the two link when both are open. |
 | `ref.fa` | The reference for the BAMs: `chr1` (20,000 bp) and `chr2` (5,000 bp). |
+| `genes.gff3` | Three genes on `chr1`, written into `ref.fa` as open reading frames (see below). |
 | `reads.bam` | 150 bp read pairs at about 20× on `chr1` and 10× on `chr2`, with the features below. |
 | `reads2.bam` | Plain pairs at about 8× with one SNP of its own at `chr1:1,033`, for stacking with `reads.bam`. |
 
@@ -29,11 +30,20 @@ What's in `reads.bam` (positions on `ref.fa`):
 | `chr1:12,001-12,600` | no reads at all |
 | `chr1:15,001-15,300` | deleted in every read: no reads inside, and the reads at its edges are clipped |
 
+The genes in `genes.gff3`:
+
+| Gene | Where | What |
+|---|---|---|
+| `alpha` (+) | exon `chr1:951-1,260`, coding `1,001-1,204` | the SNP at `1,020` makes codon 7 a stop (`p.W7*`), the one at `1,045` changes nothing (`p.L15=`), the one at `1,071` turns an alanine to a valine (`p.A24V`) |
+| `beta` (−) | exon `chr1:2,001-2,600`, coding `2,051-2,548` | a gene on the reverse strand |
+| `gamma` (+) | `chr1:7,901-9,100` | `gamma-201` codes across the intron `8,061-8,860` that the spliced reads at `8,001` skip (codon 37 is split across it); `gamma-202` is one exon that codes nothing |
+
 To try them, from the top of the repository:
 
 ```sh
 seqpeeq examples/aln.fa examples/tree.nwk
 seqpeeq examples/reads.bam examples/reads2.bam --ref examples/ref.fa
+seqpeeq examples/reads.bam --ref examples/ref.fa --annot examples/genes.gff3
 ```
 
 To write them again (the output is the same every time):

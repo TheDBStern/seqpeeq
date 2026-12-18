@@ -168,6 +168,31 @@ fn scene_bam_variants() {
     check("bam-variants", &mut app);
 }
 
+/// The example genes over the reads at base level, with amino acids, and
+/// the readout of the SNP at 1,020 that stops alpha at codon 7.
+fn scene_bam_genes() {
+    let mut app = showing("reads.bam");
+    open(
+        &mut app,
+        Command::Bam(BamCmd::Ref {
+            file: example("ref.fa").into(),
+        }),
+    );
+    open(
+        &mut app,
+        Command::Bam(BamCmd::Annot {
+            file: example("genes.gff3").into(),
+        }),
+    );
+    bam_at(&mut app, 1_001, 1);
+    let id = id(&app);
+    let view = app.bams.get_mut(&id).unwrap();
+    view.amino = true;
+    view.cursor = 1_020;
+    view.readout = true;
+    check("bam-genes", &mut app);
+}
+
 /// The legends' color swatches, by file name, each from the palette it
 /// shows: `docs/screens/swatches/<name>.svg`.
 fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
@@ -232,6 +257,7 @@ fn swatches() -> Vec<(&'static str, ratatui::style::Color)> {
             ratatui::style::Color::Indexed(palette::SHADES[3]),
         ),
         ("stop", ratatui::style::Color::Indexed(palette::STOP)),
+        ("start", fg(palette::START)),
         ("base-a", fg(palette::base(b'A'))),
         ("base-c", fg(palette::base(b'C'))),
         ("base-g", fg(palette::base(b'G'))),
@@ -270,6 +296,7 @@ fn screens_match_the_interface() {
     scene_bam_zoomed();
     scene_bam_stack();
     scene_bam_variants();
+    scene_bam_genes();
     scene_swatches();
 }
 

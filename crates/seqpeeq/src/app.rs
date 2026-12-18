@@ -1238,8 +1238,12 @@ impl App {
                     if self.bam_esc() {
                         return;
                     }
-                    if let Some((_, view)) = self.bam_mut().filter(|(_, view)| view.readout) {
+                    if let Some((_, view)) = self
+                        .bam_mut()
+                        .filter(|(_, view)| view.readout || view.gene_details.is_some())
+                    {
                         view.readout = false;
+                        view.gene_details = None;
                         return;
                     }
                     if let Some((_, view)) = self.tree_view_mut()
@@ -2167,6 +2171,7 @@ impl App {
             // row starts one again.
             for view in self.bams.values_mut() {
                 view.readout = false;
+                view.gene_details = None;
             }
         }
         if left_click && mouse.row == 0 {

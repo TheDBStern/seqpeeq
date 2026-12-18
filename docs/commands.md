@@ -92,6 +92,7 @@ step. Type them after `:` in the interface. The examples here start from names l
 | Command | Explanation |
 |---|---|
 | `bam ref FILE` | Attach a reference FASTA to the current BAM, or to every BAM in its stack, for reference bases, mismatches and `export-ref`. |
+| `bam annot FILE` | Attach gene annotations (GFF3, GTF or BED, plain or gzipped) to the current BAM, or to every BAM in its stack, for the gene track, amino acids, variant effects and `g GENE`. |
 | `bam export-region REGION --out FILE` | Write every record overlapping a region to a new BAM, with its index. |
 | `bam export-reads [--region REGION] [--name NAME … \| --names-file FILE] [--with-mates] [--clip] [--everywhere] --out FILE [--out2 FILE]` | Write reads to a new BAM, FASTA or FASTQ, chosen by the `--out` extension. See below. |
 | `bam export-ref REGION --out FILE` | Write a stretch of the reference to a new FASTA. |

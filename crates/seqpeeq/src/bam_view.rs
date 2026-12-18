@@ -5,6 +5,10 @@
 use crate::elsewhere::ElsewhereList;
 use crate::read_axis::AxisView;
 use std::cmp::{Ordering, Reverse};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use seqpeeq_core::annot::{Annotations, Codon};
 
 use seqpeeq_core::bam::{Contig, Edit, MIN_CLIP, Place, Read, Region, Tally, Window};
 
@@ -122,6 +126,69 @@ pub struct Packed {
     pub rows: Vec<Vec<usize>>,
     /// Reads that found no row.
     pub not_drawn: usize,
+}
+
+/// The most rows of genes drawn, one transcript each.
+pub const GENE_ROWS: usize = 3;
+/// The most rows of transcripts drawn when every transcript is shown.
+pub const TRANSCRIPT_ROWS: usize = 10;
+
+/// Transcripts stacked into the gene track's rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GenePack {
+    /// Each row's transcripts, as gene and transcript indexes, left to
+    /// right.
+    pub rows: Vec<Vec<(usize, usize)>>,
+    /// Genes (or, with every transcript shown, transcripts) that found no
+    /// row.
+    pub hidden: usize,
+}
+
+/// The transcripts in view stacked into rows: each gene's main one, or
+/// every one with `all_transcripts`. Each takes room for its name and a
+/// column on its left.
+pub fn pack_genes(view: &BamView, annotations: &Annotations, length: u64) -> GenePack {
+    let (left, end) = (view.left, view.end(length));
+    let genes = annotations.genes();
+    let mut items: Vec<(u64, u64, (usize, usize))> = Vec::new();
+    for g in annotations.overlapping(view.contig, left, end) {
+        let gene = &genes[g];
+        let shown: Vec<usize> = match view.all_transcripts {
+            true => (0..gene.transcripts.len()).collect(),
+            false => vec![gene.main],
+        };
+        for t in shown {
+            let transcript = &gene.transcripts[t];
+            if transcript.end < left || transcript.start > end {
+                continue;
+            }
+            let name = match view.all_transcripts {
+                true => &transcript.name,
+                false => &gene.name,
+            };
+            let label = (name.chars().count() as u64 + 1) * view.per_col;
+            items.push((
+                transcript.start.saturating_sub(label),
+                transcript.end,
+                (g, t),
+            ));
+        }
+    }
+    items.sort_by_key(|&(start, end, _)| (start, end));
+    let spans: Vec<(u64, u64)> = items.iter().map(|&(s, e, _)| (s, e)).collect();
+    let most = match view.all_transcripts {
+        true => TRANSCRIPT_ROWS,
+        false => GENE_ROWS,
+    };
+    let packed = pack(&spans, view.per_col, most);
+    GenePack {
+        rows: packed
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|&i| items[i].2).collect())
+            .collect(),
+        hidden: packed.not_drawn,
+    }
 }
 
 /// Stack `spans` (sorted by start) into rows, first fit: each goes into the
@@ -341,6 +408,30 @@ pub struct Loaded {
     /// Each read's edits, in the order of the window's reads; empty
     /// without reads. `None` for a read nothing says the reference of.
     pub edits: Vec<Option<Vec<(u64, Edit)>>>,
+    /// The annotations attached when it was read.
+    pub annotations: Option<Arc<Annotations>>,
+    /// The codons over the window of each transcript there, by gene and
+    /// transcript index; only with reads and a reference that has the
+    /// contig.
+    pub codons: HashMap<(usize, usize), Vec<Codon>>,
+}
+
+/// A gene and transcript clicked on the track, in the annotations they
+/// were clicked in: other annotations attached since make them stale.
+#[derive(Debug, Clone)]
+pub struct GeneDetails {
+    pub annotations: Arc<Annotations>,
+    pub gene: usize,
+    pub transcript: usize,
+}
+
+/// Whether two views of the attached annotations are the same ones.
+pub fn same_annotations(a: Option<&Arc<Annotations>>, b: Option<&Arc<Annotations>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// A view opened over the reference view, drawn in its place.
@@ -428,6 +519,16 @@ pub struct BamView {
     /// The details line shows the allele counts in the cursor's column (a
     /// click on the coverage row) instead of the read under the cursor.
     pub readout: bool,
+    /// `n`: show the gene track (when annotations are attached).
+    pub show_genes: bool,
+    /// `N`: every transcript of each gene, not only its main one.
+    pub all_transcripts: bool,
+    /// `t`: amino acids along coding sequences, or three frames without
+    /// annotations.
+    pub amino: bool,
+    /// The details line describes this gene and transcript (a click on the
+    /// track) instead of the read under the cursor.
+    pub gene_details: Option<GeneDetails>,
 }
 
 impl BamView {
@@ -460,6 +561,10 @@ impl BamView {
             parked: Vec::new(),
             parked_from: None,
             readout: false,
+            show_genes: true,
+            all_transcripts: false,
+            amino: false,
+            gene_details: None,
         }
     }
 
@@ -639,6 +744,7 @@ impl BamView {
     /// drawn.
     pub fn move_row(&mut self, by: isize) {
         self.readout = false;
+        self.gene_details = None;
         let rows = self.packed.rows.len();
         self.row = self
             .row
@@ -1123,6 +1229,8 @@ pub(crate) mod tests {
             with_reference: false,
             tally: None,
             edits: Vec::new(),
+            annotations: None,
+            codons: HashMap::new(),
         });
     }
 
@@ -1165,6 +1273,107 @@ pub(crate) mod tests {
             mapped: Some(mapped),
             unmapped: Some(0),
         }
+    }
+
+    /// Annotations of `text` (GFF3) on one contig `c1` of `length` bases.
+    fn annotations_of(text: &str, length: u64) -> Annotations {
+        let contigs = [contig("c1", length, 1)];
+        Annotations::from_text("g.gff3", text, seqpeeq_core::annot::Format::Gff3, &contigs).unwrap()
+    }
+
+    /// A one-exon gene `name` with one transcript `{name}-201`.
+    fn one_gene(name: &str, start: u64, end: u64) -> String {
+        format!(
+            "c1\t.\tgene\t{start}\t{end}\t.\t+\t.\tID={name};Name={name}\n\
+             c1\t.\tmRNA\t{start}\t{end}\t.\t+\t.\tID={name}-201;Parent={name};Name={name}-201\n\
+             c1\t.\texon\t{start}\t{end}\t.\t+\t.\tParent={name}-201\n"
+        )
+    }
+
+    /// The names in each row of a pack: genes collapsed, transcripts
+    /// expanded.
+    fn pack_names(a: &Annotations, pack: &GenePack, expanded: bool) -> Vec<Vec<String>> {
+        pack.rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&(g, t)| {
+                        let gene = &a.genes()[g];
+                        match expanded {
+                            true => gene.transcripts[t].name.clone(),
+                            false => gene.name.clone(),
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A view at a base a column from 1, `width` columns across.
+    fn base_view(width: usize) -> BamView {
+        let mut view = BamView::new(0, 1000, width);
+        view.per_col = 1;
+        view.left = 1;
+        view
+    }
+
+    #[test]
+    fn genes_pack_into_rows() {
+        let text = [
+            one_gene("A", 10, 50),
+            one_gene("B", 30, 80),
+            one_gene("C", 60, 120),
+            one_gene("D", 150, 190),
+        ]
+        .concat();
+        let a = annotations_of(&text, 1000);
+        let pack = pack_genes(&base_view(200), &a, 1000);
+        // Each leaves room for its name and a column on its left.
+        assert_eq!(
+            pack_names(&a, &pack, false),
+            [vec!["A", "C", "D"], vec!["B"]]
+        );
+        assert_eq!(pack.hidden, 0);
+        // Genes out of view are not packed.
+        let pack = pack_genes(&base_view(55), &a, 1000);
+        assert_eq!(pack_names(&a, &pack, false), [vec!["A"], vec!["B"]]);
+    }
+
+    #[test]
+    fn expanded_packs_every_transcript() {
+        let mut text = one_gene("A", 10, 50);
+        text.push_str(
+            "c1\t.\tmRNA\t20\t70\t.\t+\t.\tID=A-202;Parent=A;Name=A-202\n\
+             c1\t.\texon\t20\t70\t.\t+\t.\tParent=A-202\n",
+        );
+        let a = annotations_of(&text, 1000);
+        let mut view = base_view(200);
+        let collapsed = pack_genes(&view, &a, 1000);
+        assert_eq!(pack_names(&a, &collapsed, true), [vec!["A-202"]]);
+        view.all_transcripts = true;
+        let expanded = pack_genes(&view, &a, 1000);
+        assert_eq!(
+            pack_names(&a, &expanded, true),
+            [vec!["A-201"], vec!["A-202"]]
+        );
+    }
+
+    #[test]
+    fn thousands_of_genes_pack_cheaply() {
+        let text: String = (0..5_000u64)
+            .map(|i| one_gene(&format!("G{i}"), 1 + i * 200, 10_000 + i * 200))
+            .collect();
+        let a = annotations_of(&text, 1_000_000);
+        let view = BamView::new(0, 1_000_000, 100);
+        let start = std::time::Instant::now();
+        let pack = pack_genes(&view, &a, 1_000_000);
+        assert!(
+            start.elapsed() < crate::time_budget(50),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(pack.rows.len(), GENE_ROWS);
+        assert!(pack.hidden > 4_000, "{}", pack.hidden);
     }
 
     #[test]

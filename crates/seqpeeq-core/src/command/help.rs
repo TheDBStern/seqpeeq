@@ -217,6 +217,13 @@ pub const ENTRIES: &[Entry] = &[
         notes: &[],
     },
     Entry {
+        path: "bam annot",
+        syntax: "bam annot FILE",
+        about: "Attach gene annotations (GFF3, GTF or BED, plain or gzipped) to the current BAM, or \
+                to every BAM in its stack, for the gene track, amino acids, variant effects and g GENE.",
+        notes: &[],
+    },
+    Entry {
         path: "bam export-region",
         syntax: "bam export-region REGION --out FILE",
         about: "Write every record overlapping a region to a new BAM, with its index.",

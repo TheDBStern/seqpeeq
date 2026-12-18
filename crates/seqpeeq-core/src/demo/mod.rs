@@ -26,10 +26,18 @@ impl Lcg {
     }
 }
 
+pub mod annot;
 pub mod bam;
 
 /// The files [`write_all`] writes.
-pub const FILES: [&str; 5] = ["aln.fa", "tree.nwk", "ref.fa", "reads.bam", "reads2.bam"];
+pub const FILES: [&str; 6] = [
+    "aln.fa",
+    "tree.nwk",
+    "ref.fa",
+    "genes.gff3",
+    "reads.bam",
+    "reads2.bam",
+];
 
 /// Write every example file into `dir`; the BAMs get no index.
 pub fn write_all(dir: &std::path::Path) -> std::io::Result<()> {
@@ -37,7 +45,8 @@ pub fn write_all(dir: &std::path::Path) -> std::io::Result<()> {
     let (fasta, newick) = msa::alignment_and_tree(0x5eed_0a11);
     std::fs::write(dir.join("aln.fa"), fasta)?;
     std::fs::write(dir.join("tree.nwk"), newick)?;
-    let reference = bam::reference(0x5eed_0e01);
+    let mut reference = bam::reference(0x5eed_0e01);
+    std::fs::write(dir.join("genes.gff3"), annot::genes(&mut reference))?;
     let mut out = std::io::BufWriter::new(std::fs::File::create(dir.join("ref.fa"))?);
     for (name, seq) in &reference {
         writeln!(out, ">{name}")?;
@@ -71,7 +80,7 @@ mod tests {
                  --example make_examples -- examples"
             )
         };
-        for name in ["aln.fa", "tree.nwk", "ref.fa"] {
+        for name in ["aln.fa", "tree.nwk", "ref.fa", "genes.gff3"] {
             let read = |d: &Path| std::fs::read(d.join(name)).unwrap_or_default();
             assert!(read(dir.path()) == read(&committed()), "{}", stale(name));
         }

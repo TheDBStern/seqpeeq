@@ -136,8 +136,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `s` | other split part |
 | `'` | back |
 | `- + z` | zoom |
-| `F` | toggle filtered |
-| `S` | toggle clips |
+| `F S` | toggle filtered, clips |
 | `C` | min clip length |
 | `click drag` | select reads |
 | `Space` | select |
@@ -146,17 +145,18 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `v v` | select a region |
 | `coords drag` | select a region |
 | `coverage` | click: allele counts |
+| `n N` | genes, all transcripts |
+| `t` | amino acids |
+| `genes` | click: gene details |
 | `e` | export reads |
 | `E` | export reference |
 | `a` | visualize a read |
 | `A` | list its alignments |
-| `S in lists` | search the BAM |
-| `g in lists` | go |
-| `/ in lists` | filter |
+| `lists: S g /` | search, go, filter |
 
-Commands: `bam stack unstack ref export-region export-reads export-ref`. `:CMD -h` gives command details.
+Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `:CMD -h` gives command details.
 
-`g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name.
+`g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name. With annotations attached, `g` also takes a gene's name or id, or a transcript's (`g BRCA1`), and Tab completes gene names after contig names.
 
 **Read markings and colors:**
 
@@ -226,9 +226,33 @@ still needs at least 3 reads in the sample to be colored.
 a base a column), e.g. `chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · clip 0 · depth 30`. `h` and `l` move it
 along; a click anywhere else, a move up or down the reads, or Esc ends it.
 
+**Genes.** `:bam annot FILE` (or `--annot FILE` on the command line) attaches gene annotations: GFF3, GTF or BED
+(BED3 to BED12), plain or gzipped. Contig names should match those in the BAM with or
+without a `chr` prefix (and `chrM` matches `MT`). Genes are shown under the reference, one row each, for the gene's main
+transcript.
+
+| Mark | Description |
+|---|---|
+| `█` | a coding exon |
+| `▄` | the rest of an exon: UTR, or an exon of a transcript that codes nothing |
+| `─` | an intron |
+| `▸` `◂` | the gene's 3′ end, pointing the way it is read: forward or reverse |
+| `›` `‹` | the same direction, marked every ten columns along exons and introns |
+| `+N genes` | genes in view with no row left (at most three rows, ten with `N`) |
+
+`n` hides and shows the track, and `N` shows every transcript instead of each gene's main one. A click on a gene shows
+it on the details line: `ABC · gene:G1 · protein_coding · chr1:101-400 (+) · ABC-201 · 2 exons, 2 CDS`.
+
+**Amino acids.** At one base a column, with a reference attached, `t` shows each codon's amino acid at the middle base,
+alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and strand. Coding sequences are read in the standard genetic code, or the vertebrate mitochondrial one if the file says `transl_table=2`. Without annotations, `t` shows the three reading frames of the forward strand (`+1`, `+2`, `+3`).
+
+With annotations, the allele counts from clicking on the coverage row also show the amino acid change implied by the most common alternate base: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
+synonymous change, `p.M1?` for a lost start), or where it falls: `5′UTR`, `3′UTR`, `intron`, `splice` (the first or
+last two bases of an intron) or `exon`. Pressing `N` shows all transcripts (only the main one is shown by default). Indels and changes of several bases in one codon are not translated.
+
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.
 
-- `:bam ref FILE` attaches the reference to every BAM in the stack.
+- `:bam ref FILE` attaches the reference to every BAM in the stack, and `:bam annot FILE` the annotations.
 - `:bam unstack` splits the stack back into tabs, and `:bam stack FILE` stacks the current BAM with another open one.
 
 ## Every file type

@@ -206,6 +206,6 @@
 <text x="84" y="455" textLength="210" fill="#d4d4d4" opacity="0.5" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━</text>
 <text x="294" y="455" textLength="8.4" fill="#d7af87" opacity="0.5" xml:space="preserve">━</text>
 <text x="302.4" y="455" textLength="378" fill="#d4d4d4" opacity="0.5" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━▸</text>
-<text x="0" y="472" textLength="613.2" fill="#d4d4d4" xml:space="preserve">chr1:1,045  ref C   T 16 (53%) · C 14 · del 0 · ins 0 · clip 0 · depth 30</text>
+<text x="0" y="472" textLength="613.2" fill="#d4d4d4" xml:space="preserve">chr1:1,045  ref G   A 16 (53%) · G 14 · del 0 · ins 0 · clip 0 · depth 30</text>
 <text x="0" y="489" textLength="655.2" fill="#d4d4d4" xml:space="preserve">chr1:1045  mean depth 30.0  column = 2 bp  ·  mismatches 1.33%  indels 4.31/kb</text>
 </svg>

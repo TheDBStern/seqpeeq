@@ -2,7 +2,9 @@
 //! it hands to worker threads.
 
 use super::*;
-use crate::bam_view::{ContigList, ContigSort, ReadId, pass_bin, serves, zoom_levels};
+use crate::bam_view::{
+    ContigList, ContigSort, GeneDetails, ReadId, pass_bin, same_annotations, serves, zoom_levels,
+};
 use crate::ui::bam::BamHit;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use seqpeeq_core::bam::{MIN_CLIP, parse_region};
@@ -151,6 +153,8 @@ pub struct Reading {
     pub want: Want,
     /// Whether a reference was attached when it was asked for.
     pub with_reference: bool,
+    /// The annotations attached when it was asked for.
+    pub annotations: Option<Arc<seqpeeq_core::annot::Annotations>>,
     pub progress: Arc<Progress>,
 }
 
@@ -244,7 +248,7 @@ impl App {
             let length = contigs[view.contig].length;
             let reads = match stacked.get(&dataset.id) {
                 Some(&reads) => reads,
-                None => ui::bam::bam_layout(body, view).reads,
+                None => ui::bam::bam_layout_of(body, view, doc.source()).reads,
             };
             let (width, height) = (reads.width as usize, reads.height as usize);
             if (view.width, view.height) != (width, height) {
@@ -370,6 +374,20 @@ impl App {
                     .find(|&&m| Some(m) == shown)
                     .unwrap_or(&members[0]);
                 let base_level = self.bams.get(leader).is_some_and(|v| v.per_col == 1);
+                let source = self
+                    .session
+                    .datasets()
+                    .iter()
+                    .find(|d| d.id == *leader)
+                    .and_then(Dataset::bam)
+                    .map(|b| b.source());
+                let tracks = match (self.bams.get(leader), source) {
+                    (Some(view), Some(source)) => {
+                        let pack = ui::bam::gene_pack(view, source);
+                        ui::bam::tracks(view, source, pack.as_ref())
+                    }
+                    _ => ui::bam::Tracks::default(),
+                };
                 let needs: Vec<usize> = members
                     .iter()
                     .map(|m| match self.bams.get(m) {
@@ -377,7 +395,7 @@ impl App {
                         _ => usize::MAX,
                     })
                     .collect();
-                let layout = ui::bam::stack_layout(body, base_level, &needs);
+                let layout = ui::bam::stack_layout(body, base_level, tracks, &needs);
                 (members.clone(), layout)
             })
             .collect()
@@ -467,17 +485,23 @@ impl App {
         };
         let shown = view.view_region(length);
         let with_reference = source.reference().is_some();
-        // Reads read before a reference was attached are read again with it.
-        let complete = |reads: bool, had: bool| !reads || !with_reference || had;
+        let annotations = source.annotations();
+        // Reads read before a reference or annotations were attached are
+        // read again with them.
+        let complete = |reads: bool, had: bool, annotated: Option<&Arc<_>>| {
+            !reads || ((!with_reference || had) && same_annotations(annotated, annotations))
+        };
         let loaded = view.loaded.as_ref().is_some_and(|l| {
             let have = (l.window.region, l.window.bin, l.asked_reads);
-            serves(&have, &shown, &want) && complete(l.asked_reads, l.with_reference)
+            serves(&have, &shown, &want)
+                && complete(l.asked_reads, l.with_reference, l.annotations.as_ref())
         });
         let asked = self.reading.as_ref().is_some_and(|r| {
             r.dataset == id
                 && serves(&r.want, &shown, &want)
-                && complete(r.want.2, r.with_reference)
+                && complete(r.want.2, r.with_reference, r.annotations.as_ref())
         });
+        let annotations = annotations.cloned();
         let failed = self.window_failed == Some((id, want));
         if loaded || failed {
             return true;
@@ -506,6 +530,7 @@ impl App {
             generation: view.generation,
             want,
             with_reference,
+            annotations,
             progress,
         });
         false
@@ -667,6 +692,9 @@ impl App {
                 view.hide_clips = !view.hide_clips;
                 view.repack();
             }
+            KeyCode::Char('n') => view.show_genes = !view.show_genes,
+            KeyCode::Char('N') => view.all_transcripts = !view.all_transcripts,
+            KeyCode::Char('t') => view.amino = !view.amino,
             KeyCode::Char(' ') => {
                 if let Some(read) = view.cursor_read().map(ReadId::of) {
                     view.select(read);
@@ -700,11 +728,23 @@ impl App {
             return;
         };
         let contigs = doc.source().contigs();
-        let matching: Vec<&str> = contigs
+        let mut matching: Vec<&str> = contigs
             .iter()
             .map(|c| c.name.as_str())
             .filter(|name| starts_with_any_case(name, typed))
             .collect();
+        let contig_matches = matching.len();
+        // Gene names after contig names, unless braced (contigs only).
+        if let Some(annotations) = doc.source().annotations().filter(|_| !braced) {
+            // All of them, so that what Tab finishes is what they all share;
+            // a gene named like a contig once.
+            let mut seen: std::collections::HashSet<&str> = matching.iter().copied().collect();
+            for name in annotations.names_starting(typed, usize::MAX) {
+                if seen.insert(name) {
+                    matching.push(name);
+                }
+            }
+        }
         let done = match matching.as_slice() {
             [one] => Some(quoted(one)),
             [first, rest @ ..] => {
@@ -722,6 +762,15 @@ impl App {
             self.mode = goto_line(&done);
             return;
         }
+        // Only genes, and they part here: name some on the status line.
+        if contig_matches == 0 && !matching.is_empty() {
+            let mut some: Vec<&str> = matching.iter().take(10).copied().collect();
+            if matching.len() > 10 {
+                some.push("…");
+            }
+            self.status = format!("genes: {}", some.join(" "));
+            return;
+        }
         let mut list = ContigList::new(dataset.id, contigs);
         list.filter = LineEdit::new(typed);
         if list.rows(contigs).is_empty() {
@@ -735,6 +784,10 @@ impl App {
     /// `ctg:a-b` (zoomed to fit) or a contig's name.
     pub(super) fn bam_go(&mut self, text: &str) {
         let text = text.trim();
+        let loading = self
+            .session
+            .busy()
+            .is_some_and(|b| b.starts_with("reading annotations "));
         let Some((source, view)) = self.bam_mut() else {
             return;
         };
@@ -755,7 +808,41 @@ impl App {
         let region = match parse_region(&query, contigs, &source.file_name()) {
             Ok((region, _)) => region,
             Err(e) => {
-                self.status = format!("error: {e}");
+                let Some(annotations) = source.annotations() else {
+                    self.status = match loading {
+                        true => "error: annotations are still loading".to_string(),
+                        false => format!("error: {e}"),
+                    };
+                    return;
+                };
+                let found = annotations.find(text);
+                let Some((&first, others)) = found.split_first() else {
+                    self.status = format!("error: {e}; no gene or contig named {text}");
+                    return;
+                };
+                let genes = annotations.genes();
+                let place = |g: usize| {
+                    let gene = &genes[g];
+                    format!(
+                        "{}:{}-{}",
+                        contigs[gene.contig].name,
+                        seqpeeq_core::bam::grouped(gene.start),
+                        seqpeeq_core::bam::grouped(gene.end)
+                    )
+                };
+                let gene = &genes[first];
+                let length = contigs[gene.contig].length;
+                view.go(gene.contig, gene.start, length);
+                view.fit(gene.start, gene.end, length);
+                let mut status = format!("{}: {}", gene.name, place(first));
+                if !others.is_empty() {
+                    let mut more: Vec<String> = others.iter().take(3).map(|&g| place(g)).collect();
+                    if others.len() > 3 {
+                        more.push("…".to_string());
+                    }
+                    status.push_str(&format!(" ({} more: {})", others.len(), more.join(", ")));
+                }
+                self.status = status;
                 return;
             }
         };
@@ -1142,9 +1229,11 @@ impl App {
                 let i = members.iter().position(|&m| m == id).unwrap_or(0);
                 layout.member(i)
             }
-            None => ui::bam::bam_layout(body, view),
+            None => ui::bam::bam_layout_of(body, view, &source),
         };
-        let hit = ui::bam::bam_hit(&layout, view, contig, mouse.column, mouse.row);
+        let pack = ui::bam::gene_pack(view, &source);
+        let genes = pack.as_ref().zip(source.annotations().map(|a| &**a));
+        let hit = ui::bam::bam_hit(&layout, view, contig, genes, mouse.column, mouse.row);
         let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
         let sideways = layout.strip.contains(at) || layout.ruler.contains(at);
         match mouse.kind {
@@ -1156,7 +1245,20 @@ impl App {
                 self.bam_drag = None;
                 self.ruler_drag = None;
                 view.readout = false;
+                view.gene_details = None;
                 match hit {
+                    BamHit::Gene {
+                        gene,
+                        transcript,
+                        pos,
+                    } if button == MouseButton::Left => {
+                        view.cursor = pos;
+                        view.gene_details = source.annotations().map(|a| GeneDetails {
+                            annotations: Arc::clone(a),
+                            gene,
+                            transcript,
+                        });
+                    }
                     BamHit::Strip(pos) if button == MouseButton::Left => {
                         view.go(view.contig, pos, length);
                     }
@@ -1469,6 +1571,164 @@ pub(crate) mod tests {
                 loaded.window.reads.as_ref().unwrap().len()
             );
         }
+    }
+
+    /// A GFF3 of one forward gene on the fixture's c1, CDS 111-390.
+    const ONE_GENE: &str = "c1\t.\tgene\t101\t400\t.\t+\t.\tID=g1;Name=ABC\n\
+         c1\t.\tmRNA\t101\t400\t.\t+\t.\tID=t1;Parent=g1;Name=ABC-201\n\
+         c1\t.\texon\t101\t400\t.\t+\t.\tParent=t1\n\
+         c1\t.\tCDS\t111\t390\t.\t+\t0\tParent=t1\n";
+
+    /// Write `text` to `name` in `dir` and attach it to the current BAM.
+    pub(crate) fn annotate(app: &mut App, dir: &std::path::Path, name: &str, text: &str) {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        app.enqueue(Command::Bam(BamCmd::Annot { file: path }));
+    }
+
+    /// The fixture at base level from 101 with `ONE_GENE`, on 80 x 14.
+    fn one_gene_app() -> (App, TempDir) {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        settle(&mut app);
+        (app, dir)
+    }
+
+    #[test]
+    fn n_hides_and_shows_the_track() {
+        let (mut app, _dir) = one_gene_app();
+        assert_eq!(layout_of(&mut app).genes.height, 1);
+        press(&mut app, KeyCode::Char('n'));
+        assert!(!view(&app).show_genes);
+        assert_eq!(layout_of(&mut app).genes.height, 0);
+        press(&mut app, KeyCode::Char('n'));
+        assert_eq!(layout_of(&mut app).genes.height, 1);
+    }
+
+    #[test]
+    fn t_toggles_amino_acids() {
+        let (mut app, _dir) = one_gene_app();
+        press(&mut app, KeyCode::Char('t'));
+        assert!(view(&app).amino);
+        press(&mut app, KeyCode::Char('t'));
+        assert!(!view(&app).amino);
+    }
+
+    #[test]
+    #[allow(non_snake_case)]
+    fn N_expands_transcripts() {
+        let (mut app, _dir) = one_gene_app();
+        press(&mut app, KeyCode::Char('N'));
+        assert!(view(&app).all_transcripts);
+        press(&mut app, KeyCode::Char('N'));
+        assert!(!view(&app).all_transcripts);
+    }
+
+    #[test]
+    fn clicking_a_gene_shows_its_details() {
+        let (mut app, _dir) = one_gene_app();
+        let genes = layout_of(&mut app).genes;
+        click(&mut app, (genes.x + 20, genes.y));
+        let shown = view(&app)
+            .gene_details
+            .as_ref()
+            .map(|d| (d.gene, d.transcript));
+        assert_eq!(shown, Some((0, 0)));
+        assert!(!view(&app).readout);
+        // A click elsewhere clears it.
+        let coverage = layout_of(&mut app).coverage;
+        click(&mut app, (coverage.x + 20, coverage.y));
+        assert!(view(&app).gene_details.is_none());
+        assert!(view(&app).readout);
+    }
+
+    #[test]
+    fn esc_and_moving_end_the_gene_details() {
+        let (mut app, _dir) = one_gene_app();
+        let genes = layout_of(&mut app).genes;
+        click(&mut app, (genes.x + 20, genes.y));
+        assert!(view(&app).gene_details.is_some());
+        press(&mut app, KeyCode::Esc);
+        assert!(view(&app).gene_details.is_none());
+        click(&mut app, (genes.x + 20, genes.y));
+        press(&mut app, KeyCode::Char('j'));
+        assert!(view(&app).gene_details.is_none());
+    }
+
+    #[test]
+    fn attaching_annotations_reads_the_window_again() {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        let held = open_only(&mut app);
+        assert!(
+            held.iter().any(|r| matches!(r, Request::Window { .. })),
+            "no window asked for"
+        );
+    }
+
+    #[test]
+    fn the_window_carries_codons() {
+        let (mut app, dir) = tallied(true);
+        annotate(&mut app, dir.path(), "genes.gff3", ONE_GENE);
+        settle(&mut app);
+        let loaded = app.bams[&id(&app)].loaded.as_ref().unwrap();
+        assert!(loaded.annotations.is_some());
+        let codons = &loaded.codons[&(0, 0)];
+        let first = codons.iter().find(|c| c.number == 1).expect("codon 1");
+        assert_eq!(first.bases, [111, 112, 113]);
+        let bases = ref_bases("c1", 111, 113);
+        let bases: [u8; 3] = bases.as_bytes().try_into().unwrap();
+        assert_eq!(first.aa, seqpeeq_core::annot::amino(bases));
+    }
+
+    #[test]
+    fn codons_outside_the_window_are_fetched() {
+        let (mut app, dir) = tallied(true);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.left = 501;
+        view.cursor = 501;
+        view.repack();
+        settle(&mut app);
+        let w = app.bams[&id].loaded.as_ref().unwrap().window.region.start;
+        assert!(w > 10, "window from {w}");
+        // Reverse: 22 bases inside read first, so codon 8 is the last of
+        // them and the two outside, below the window.
+        let text = format!(
+            "c1\t.\tmRNA\t{a}\t{d}\t.\t-\t.\tID=t1;Name=R\n\
+             c1\t.\texon\t{a}\t{b}\t.\t-\t.\tParent=t1\n\
+             c1\t.\texon\t{c}\t{d}\t.\t-\t.\tParent=t1\n\
+             c1\t.\tCDS\t{a}\t{b}\t.\t-\t.\tParent=t1\n\
+             c1\t.\tCDS\t{c}\t{d}\t.\t-\t0\tParent=t1\n",
+            a = w - 5,
+            b = w - 4,
+            c = w + 10,
+            d = w + 31,
+        );
+        annotate(&mut app, dir.path(), "r.gff3", &text);
+        settle(&mut app);
+        let loaded = app.bams[&id].loaded.as_ref().unwrap();
+        assert_eq!(loaded.window.region.start, w);
+        let codon = loaded.codons[&(0, 0)]
+            .iter()
+            .find(|c| c.number == 8)
+            .expect("codon 8");
+        assert_eq!(codon.bases, [w + 10, w - 4, w - 5]);
+        let forward = |p: u64| ref_bases("c1", p, p).as_bytes()[0];
+        let complement = |b: u8| match b {
+            b'A' => b'T',
+            b'T' => b'A',
+            b'C' => b'G',
+            _ => b'C',
+        };
+        let seq = codon.bases.map(|p| complement(forward(p)));
+        assert_eq!(codon.aa, seqpeeq_core::annot::amino(seq));
+    }
+
+    /// Hold back every request queued, running none.
+    fn open_only_held(app: &mut App) -> Vec<Request> {
+        app.pump();
+        std::mem::take(&mut app.outbox)
     }
 
     /// Run the queued open, and hold back every other request.
@@ -1993,7 +2253,7 @@ pub(crate) mod tests {
     }
 
     use crate::bam_view::ReadId;
-    use crate::ui::bam::{BamLayout, bam_layout};
+    use crate::ui::bam::BamLayout;
     use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::{Rect, Size};
 
@@ -2022,7 +2282,8 @@ pub(crate) mod tests {
         settle(app);
         app.status.clear();
         let body = crate::ui::regions(app, Rect::new(0, 0, 80, 14)).body;
-        bam_layout(body, view(app))
+        let source = app.bam().unwrap().1.source().clone();
+        crate::ui::bam::bam_layout_of(body, view(app), &source)
     }
 
     /// The fixture, zoomed to 2 bases a column from 101, on 80 x 14.
@@ -2850,6 +3111,138 @@ pub(crate) mod tests {
         press(&mut app, KeyCode::Enter);
         settle(&mut app);
         assert_eq!((view(&app).contig, view(&app).cursor), (0, 5));
+    }
+
+    /// Genes over the fixture: ABC twice (c1 and c2), ABD, and a gene
+    /// named like the contig c3.
+    const NAMED: &str = "\
+c1\t.\tgene\t101\t900\t.\t+\t.\tID=g1;Name=ABC
+c1\t.\tmRNA\t101\t900\t.\t+\t.\tID=t1;Parent=g1;Name=ABC-201
+c1\t.\texon\t101\t900\t.\t+\t.\tParent=t1
+c2\t.\tgene\t5\t60\t.\t+\t.\tID=g2;Name=ABC
+c2\t.\tgene\t200\t300\t.\t-\t.\tID=ENSG7;Name=ABD
+c1\t.\tgene\t950\t990\t.\t+\t.\tID=g4;Name=c3
+";
+
+    fn named_app() -> (App, TempDir) {
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "genes.gff3", NAMED);
+        settle(&mut app);
+        (app, dir)
+    }
+
+    #[test]
+    fn g_goes_to_a_gene() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "abd");
+        let v = view(&app);
+        assert_eq!((v.contig, v.cursor), (1, 200));
+        assert!(
+            v.left <= 200 && v.end(500) >= 300,
+            "{} {}",
+            v.left,
+            v.per_col
+        );
+        assert_eq!(app.status, "ABD: c2:200-300");
+    }
+
+    #[test]
+    fn g_with_a_transcript_name_or_id() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "ABC-201");
+        assert_eq!((view(&app).contig, view(&app).cursor), (0, 101));
+        go(&mut app, "ensg7");
+        assert_eq!((view(&app).contig, view(&app).cursor), (1, 200));
+    }
+
+    #[test]
+    fn a_contig_named_like_a_gene_wins() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "c3");
+        assert_eq!(view(&app).contig, 2);
+    }
+
+    #[test]
+    fn several_genes_of_one_name() {
+        let (mut app, _dir) = named_app();
+        go(&mut app, "abc");
+        assert_eq!((view(&app).contig, view(&app).cursor), (0, 101));
+        assert_eq!(app.status, "ABC: c1:101-900 (1 more: c2:5-60)");
+    }
+
+    #[test]
+    fn g_while_annotations_load() {
+        let (mut app, dir) = with_bam();
+        let path = dir.path().join("g.gff3");
+        std::fs::write(&path, NAMED).unwrap();
+        app.enqueue(Command::Bam(BamCmd::Annot { file: path }));
+        // The job is handed out and held back, not run.
+        let held = open_only_held(&mut app);
+        assert!(held.iter().any(|r| matches!(r, Request::Run(_))));
+        assert_eq!(app.session.busy(), Some("reading annotations g.gff3"));
+        for c in "gABC".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.status, "error: annotations are still loading");
+    }
+
+    #[test]
+    fn unknown_name_keeps_the_region_error_and_hints() {
+        let (mut app, _dir) = with_bam();
+        go(&mut app, "XYZ");
+        let plain = app.status.clone();
+        assert!(plain.starts_with("error: "), "{plain}");
+        let (mut app, _dir) = named_app();
+        go(&mut app, "XYZ");
+        assert_eq!(app.status, format!("{plain}; no gene or contig named XYZ"));
+    }
+
+    #[test]
+    fn tab_completes_gene_names_after_contigs() {
+        let (mut app, _dir) = named_app();
+        keys(&mut app, "gA");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "AB");
+        keys(&mut app, "d");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "ABD");
+        press(&mut app, KeyCode::Esc);
+        // c1 c2 c3, and the gene c3: still the contig list.
+        keys(&mut app, "gc");
+        press(&mut app, KeyCode::Tab);
+        assert!(matches!(app.mode, Mode::Contigs(_)));
+    }
+
+    #[test]
+    fn tab_finishes_only_what_every_gene_name_shares() {
+        let text: String = (1..=700)
+            .map(|i| format!("c1\t.\tgene\t{i}\t{i}\t.\t+\t.\tID=z{i};Name=ZNF{i}\n"))
+            .collect();
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "z.gff3", &text);
+        settle(&mut app);
+        keys(&mut app, "gZN");
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(line(&app), "ZNF", "ZNF1… and ZNF2… both start so");
+    }
+
+    #[test]
+    fn tab_over_many_gene_names_is_quick() {
+        let text: String = (1..=20_000)
+            .map(|i| format!("c1\t.\tgene\t1\t9\t.\t+\t.\tID=g{i};Name=G{i}\n"))
+            .collect();
+        let (mut app, dir) = with_bam();
+        annotate(&mut app, dir.path(), "many.gff3", &text);
+        settle(&mut app);
+        keys(&mut app, "g");
+        let start = std::time::Instant::now();
+        press(&mut app, KeyCode::Tab);
+        assert!(
+            start.elapsed() < crate::time_budget(200),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

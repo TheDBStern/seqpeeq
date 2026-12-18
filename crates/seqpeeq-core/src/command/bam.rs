@@ -12,6 +12,10 @@ pub enum BamCmd {
     /// Attach a reference FASTA to the current BAM, for reference bases,
     /// mismatches and export-ref.
     Ref { file: PathBuf },
+    /// Attach gene annotations (GFF3, GTF or BED, plain or gzipped) to the
+    /// current BAM, for the gene track, amino acids, variant effects and
+    /// g GENE.
+    Annot { file: PathBuf },
     /// Write every record overlapping a region to a new BAM, with its index.
     ExportRegion {
         /// contig:start-end, or a contig's name for all of it
@@ -71,6 +75,7 @@ impl BamCmd {
     pub fn name(&self) -> &'static str {
         match self {
             BamCmd::Ref { .. } => "ref",
+            BamCmd::Annot { .. } => "annot",
             BamCmd::ExportRegion { .. } => "export-region",
             BamCmd::ExportRef { .. } => "export-ref",
             BamCmd::ExportReads { .. } => "export-reads",
@@ -82,7 +87,9 @@ impl BamCmd {
     pub(super) fn write(&self, words: &mut Words) -> Result<()> {
         words.word(self.name());
         match self {
-            BamCmd::Ref { file } | BamCmd::Stack { file } => words.positional(path_word(file)?),
+            BamCmd::Ref { file } | BamCmd::Annot { file } | BamCmd::Stack { file } => {
+                words.positional(path_word(file)?)
+            }
             BamCmd::Unstack => {}
             BamCmd::ExportRegion { region, out } | BamCmd::ExportRef { region, out } => {
                 words.flag("--out", path_word(out)?);
