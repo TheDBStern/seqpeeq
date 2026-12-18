@@ -235,18 +235,20 @@ transcript.
 |---|---|
 | `█` | a coding exon |
 | `▄` | the rest of an exon: UTR, or an exon of a transcript that codes nothing |
-| `─` `›` `‹` | an intron, marked every ten columns with the strand |
+| `─` | an intron |
+| `▸` `◂` | the gene's 3′ end, pointing the way it is read: forward or reverse |
+| `›` `‹` | the same direction, marked every ten columns along exons and introns |
 | `+N genes` | genes in view with no row left (at most three rows, ten with `N`) |
 
 `n` hides and shows the track, and `N` shows every transcript instead of each gene's main one. A click on a gene shows
 it on the details line: `ABC · gene:G1 · protein_coding · chr1:101-400 (+) · ABC-201 · 2 exons, 2 CDS`.
 
 **Amino acids.** At one base a column, with a reference attached, `t` shows each codon's amino acid at the middle base,
-alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and strand. Coding sequences are read in the standard genetic code, or the vertebrate mitochondrial one if the file says `transl_table=2`; Without annotations, `t` shows the three reading frames of the forward strand (`+1`, `+2`, `+3`).
+alternate codons on alternate backgrounds, ![green](screens/swatches/start.svg) `M` and ![red](screens/swatches/stop.svg) `*` marked. They follow the coding sequence across introns and strand. Coding sequences are read in the standard genetic code, or the vertebrate mitochondrial one if the file says `transl_table=2`. Without annotations, `t` shows the three reading frames of the forward strand (`+1`, `+2`, `+3`).
 
-With annotations, the allele counts from clicking on the coverage row the amino acid change implied by the most common base: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
+With annotations, the allele counts from clicking on the coverage row also show the amino acid change implied by the most common alternate base: `alpha-201 c.20G>A p.W7*` in a coding sequence (`p.L15=` for a
 synonymous change, `p.M1?` for a lost start), or where it falls: `5′UTR`, `3′UTR`, `intron`, `splice` (the first or
-last two bases of an intron) or `exon`. Pressing `N` show all transcripts (only the main one is shown by default). Indels and changes of several bases in one codon are not translated.
+last two bases of an intron) or `exon`. Pressing `N` shows all transcripts (only the main one is shown by default). Indels and changes of several bases in one codon are not translated.
 
 **Up to three BAMs can be stacked at once** if their headers share the same contig names.
 
