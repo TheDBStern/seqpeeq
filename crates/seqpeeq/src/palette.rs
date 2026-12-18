@@ -192,6 +192,9 @@ pub fn mark(alphabet: Alphabet, mark: Mark, shades: Option<Shades>, selected: bo
 /// The gene track's exons and introns.
 pub const GENE: Color = Color::Indexed(75);
 
+/// A strand mark within a coding exon.
+pub const GENE_MARK: Style = Style::new().bg(GENE).fg(Color::Indexed(16));
+
 /// A gene's name on the gene track.
 pub const GENE_LABEL: Color = Color::Indexed(252);
 

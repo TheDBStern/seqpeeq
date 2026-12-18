@@ -1099,11 +1099,19 @@ pub fn gene_text(gene: &Gene, t: usize, contigs: &[Contig]) -> String {
     parts.join(" · ")
 }
 
+/// What a cell of a transcript on the gene track shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GenePart {
+    Coding,
+    Exon,
+    Intron,
+}
+
 /// The gene track: each transcript packed into its row, as blocks for its
 /// coding sequence (`█`), lower blocks for the rest of its exons (`▄`) and
-/// a line for its introns, marked with its strand every ten columns; its
-/// name on its left when there is room. The last row ends with a count of
-/// those that did not fit.
+/// a line for its introns, marked with its strand every ten columns and
+/// ending in an arrowhead at its 3' end; its name on its left when there
+/// is room. The last row ends with a count of those that did not fit.
 fn draw_genes(
     buf: &mut Buffer,
     area: Rect,
@@ -1131,29 +1139,55 @@ fn draw_genes(
         for &(g, t) in row {
             let gene = &annotations.genes()[g];
             let transcript = &gene.transcripts[t];
-            let mut first = None;
-            for col in 0..cols {
-                let (a, b) = view.span_of(col);
-                if a > length || transcript.end < a || transcript.start > b {
-                    continue;
-                }
-                first.get_or_insert(col);
-                let touches = |spans: &[(u64, u64)]| {
-                    let i = spans.partition_point(|&(_, e)| e < a);
-                    spans.get(i).is_some_and(|&(s, _)| s <= b)
-                };
-                let ch = if touches(&transcript.cds) {
-                    '█'
-                } else if touches(&transcript.exons) {
-                    '▄'
-                } else if col % 10 == 0 {
-                    match transcript.strand {
-                        Strand::Forward => '›',
-                        Strand::Reverse => '‹',
-                        Strand::Unknown => '─',
+            let touches = |spans: &[(u64, u64)], a: u64, b: u64| {
+                let i = spans.partition_point(|&(_, e)| e < a);
+                spans.get(i).is_some_and(|&(s, _)| s <= b)
+            };
+            let parts: Vec<Option<GenePart>> = (0..cols)
+                .map(|col| {
+                    let (a, b) = view.span_of(col);
+                    if a > length || transcript.end < a || transcript.start > b {
+                        None
+                    } else if touches(&transcript.cds, a, b) {
+                        Some(GenePart::Coding)
+                    } else if touches(&transcript.exons, a, b) {
+                        Some(GenePart::Exon)
+                    } else {
+                        Some(GenePart::Intron)
                     }
-                } else {
-                    '─'
+                })
+                .collect();
+            let first = parts.iter().position(Option::is_some);
+            // The strand's mark, and its arrowhead with the 3' end.
+            let arrows = match transcript.strand {
+                Strand::Forward => Some(('›', '▸', transcript.end)),
+                Strand::Reverse => Some(('‹', '◂', transcript.start)),
+                Strand::Unknown => None,
+            };
+            let head = arrows.and_then(|(_, head, end)| {
+                let holds = |&col: &usize| {
+                    let (a, b) = view.span_of(col);
+                    parts[col].is_some() && (a..=b).contains(&end)
+                };
+                (0..cols).find(holds).map(|col| (col, head))
+            });
+            let is_head = |col: usize| head.is_some_and(|(c, _)| c == col);
+            for (col, part) in parts.iter().enumerate() {
+                let Some(part) = *part else {
+                    continue;
+                };
+                // Only amid an exon, so that no narrow one is hidden.
+                let amid = |c: usize| parts.get(c) == Some(&Some(part)) && !is_head(c);
+                let mark = arrows.map(|(mark, _, _)| mark).filter(|_| {
+                    col % 10 == 0
+                        && (part == GenePart::Intron || col > 0 && amid(col - 1) && amid(col + 1))
+                });
+                let (ch, style) = match (part, mark) {
+                    (GenePart::Coding, Some(mark)) => (mark, palette::GENE_MARK),
+                    (_, Some(mark)) => (mark, style),
+                    (GenePart::Coding, None) => ('█', style),
+                    (GenePart::Exon, None) => ('▄', style),
+                    (GenePart::Intron, None) => ('─', style),
                 };
                 put(buf, area.x + col as u16, y, ch, style);
             }
@@ -1170,6 +1204,13 @@ fn draw_genes(
                         codon.aa,
                         codon.number % 2 == 0,
                     );
+                }
+            }
+            // Over the amino acids too: the end of a codon holds no letter.
+            if let Some((col, head)) = head {
+                let x = area.x + col as u16;
+                if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+                    cell.set_char(head).set_fg(palette::GENE);
                 }
             }
             // The name, on the left when there is room.
@@ -2543,7 +2584,7 @@ c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
         let abc = &screen[l.genes.y as usize];
         // 101-110 UTR, 111-130 CDS, then the intron to 160.
         assert!(
-            abc.starts_with(&format!("{}{}›──", "▄".repeat(10), "█".repeat(20))),
+            abc.starts_with("▄▄▄▄▄▄▄▄▄▄██████████›█████████›──"),
             "{abc}"
         );
         assert!(abc.contains('›'), "{abc}");
@@ -2575,10 +2616,122 @@ c1\t.\tCDS\t143\t172\t.\t-\t0\tParent=T3
         insta::assert_snapshot!(terminal.backend());
         let l = layout_of(&app);
         let abc = &rows(&terminal)[l.genes.y as usize];
-        // Columns of 20: 101-120 has CDS; 381-400 has CDS and UTR.
+        // Columns of 20: 101-120 has CDS; 381-400 ends the gene.
         assert_eq!(abc.chars().nth(5), Some('█'), "{abc}");
-        assert_eq!(abc.chars().nth(19), Some('█'), "{abc}");
+        assert_eq!(abc.chars().nth(19), Some('▸'), "{abc}");
         assert!(abc.starts_with(" ABC █"), "{abc}");
+    }
+
+    /// The gene track's row that names `name`.
+    fn gene_row(app: &App, name: &str) -> (String, u16) {
+        let terminal = render(app, 80, 16);
+        let screen = rows(&terminal);
+        let l = layout_of(app);
+        let y = (l.genes.y..l.genes.bottom())
+            .find(|&y| screen[y as usize].contains(name))
+            .unwrap_or_else(|| panic!("no {name} in {screen:#?}"));
+        (screen[y as usize].clone(), y)
+    }
+
+    /// A one-exon gene from `start` to `end`, all of it coding.
+    fn one_exon(name: &str, strand: char, start: u64, end: u64) -> String {
+        format!(
+            "c1\t.\tgene\t{start}\t{end}\t.\t{strand}\t.\tID={name};Name={name}\n\
+             c1\t.\tCDS\t{start}\t{end}\t.\t{strand}\t0\tID=cds-{name};Parent={name}\n"
+        )
+    }
+
+    #[test]
+    fn a_one_exon_gene_points_to_its_3_prime_end() {
+        let text = one_exon("FWD", '+', 111, 170) + &one_exon("REV", '-', 111, 170);
+        let (app, _dir) = genes_at(101, &text);
+        // Columns 10 to 69: a mark every ten, an arrowhead at the 3' end.
+        let nine = "█".repeat(9);
+        let (fwd, y) = gene_row(&app, "FWD");
+        let marks = format!("›{nine}").repeat(4);
+        assert_eq!(
+            fwd.trim_end(),
+            format!("      FWD ██████████{marks}›████████▸")
+        );
+        let (rev, _) = gene_row(&app, "REV");
+        let marks = format!("‹{nine}").repeat(5);
+        assert_eq!(rev.trim_end(), format!("      REV ◂{nine}{marks}"));
+        // A mark is dark on the gene's colour; the arrowhead is bare.
+        let terminal = render(&app, 80, 16);
+        let buffer = terminal.backend().buffer();
+        assert_eq!(buffer[(20, y)].bg, palette::GENE);
+        assert_eq!(buffer[(69, y)].fg, palette::GENE);
+        assert_ne!(buffer[(69, y)].bg, palette::GENE);
+    }
+
+    #[test]
+    fn no_arrowhead_when_the_3_prime_end_is_out_of_view() {
+        let text = one_exon("FWD", '+', 111, 400) + &one_exon("REV", '-', 50, 130);
+        let (app, _dir) = genes_at(101, &text);
+        let terminal = render(&app, 80, 16);
+        let l = layout_of(&app);
+        let screen = rows(&terminal);
+        let track = screen[l.genes.y as usize..l.genes.bottom() as usize].concat();
+        assert!(track.contains('›') && track.contains('‹'), "{track}");
+        assert!(!track.contains('▸') && !track.contains('◂'), "{track}");
+    }
+
+    #[test]
+    fn marks_never_hide_a_narrow_exon() {
+        // Exons of one base and of two where marks would go (columns 20
+        // and 30), and one of three, with room for a mark at column 40.
+        let text = "\
+c1\t.\tgene\t111\t170\t.\t+\t.\tID=g;Name=NAR
+c1\t.\tlnc_RNA\t111\t170\t.\t+\t.\tID=t;Parent=g
+c1\t.\texon\t111\t112\t.\t+\t.\tParent=t
+c1\t.\texon\t121\t121\t.\t+\t.\tParent=t
+c1\t.\texon\t131\t132\t.\t+\t.\tParent=t
+c1\t.\texon\t140\t142\t.\t+\t.\tParent=t
+c1\t.\texon\t169\t170\t.\t+\t.\tParent=t
+";
+        let (app, _dir) = genes_at(101, text);
+        let (row, _) = gene_row(&app, "NAR");
+        let at = |col: usize| row.chars().nth(col).unwrap();
+        assert_eq!([at(20), at(30), at(31)], ['▄'; 3], "{row}");
+        assert_eq!([at(39), at(40), at(41)], ['▄', '›', '▄'], "{row}");
+        assert_eq!([at(50), at(60)], ['›'; 2], "{row}");
+    }
+
+    #[test]
+    fn a_gene_of_unknown_strand_has_no_arrows() {
+        let (app, _dir) = genes_at(101, "c1\t.\tgene\t111\t170\t.\t.\t.\tID=g;Name=UNK\n");
+        let (row, _) = gene_row(&app, "UNK");
+        assert_eq!(row.trim_end(), format!("      UNK {}", "▄".repeat(60)));
+    }
+
+    #[test]
+    fn small_genes_zoomed_out_still_point() {
+        // At 20 bases a column: three columns, and one.
+        let text = one_exon("TRI", '-', 181, 240) + &one_exon("ONE", '+', 401, 418);
+        let (mut app, _dir) = genes_at(101, &text);
+        let id = id(&app);
+        let view = app.bams.get_mut(&id).unwrap();
+        view.per_col = 20;
+        view.left = 1;
+        view.repack();
+        settle(&mut app);
+        let (row, _) = gene_row(&app, "TRI");
+        assert!(row.contains("TRI ◂██ "), "{row}");
+        let (row, _) = gene_row(&app, "ONE");
+        assert!(row.ends_with("ONE ▸"), "{row}");
+    }
+
+    #[test]
+    fn amino_acids_leave_the_arrowhead() {
+        let text = one_exon("FWD", '+', 111, 170) + &one_exon("REV", '-', 111, 170);
+        let (mut app, _dir) = genes_at(101, &text);
+        amino_on(&mut app);
+        settle(&mut app);
+        let (fwd, _) = gene_row(&app, "FWD");
+        assert_eq!(fwd.chars().nth(69), Some('▸'), "{fwd}");
+        assert!(!fwd.contains('█') && !fwd.contains('›'), "{fwd}");
+        let (rev, _) = gene_row(&app, "REV");
+        assert_eq!(rev.chars().nth(10), Some('◂'), "{rev}");
     }
 
     #[test]
