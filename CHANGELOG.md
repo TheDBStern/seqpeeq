@@ -6,6 +6,21 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-22
+
+### Added
+
+- `bam annot FILE`, or `--annot FILE` at the start, attaches gene annotations to a BAM and its stack: GFF3, GTF or BED,
+  plain or gzipped (#42).
+- Genes are shown under the reference, one row each for the main transcript, with their exons, introns and direction. `n`
+  hides them, `N` shows every transcript, and a click on a gene shows its details (#42).
+- `t` in a BAM shows amino acids along the coding sequences, or the three forward reading frames without annotations
+  (#42).
+- With annotations, clicking the coverage row also shows what the most common alternate base does to each transcript
+  shown, such as `alpha-201 c.20G>A p.W7*`, or the part of the gene it falls in (#42).
+- `g` in a BAM goes to a gene or transcript by name or id, and Tab completes gene names (#42).
+- `examples/genes.gff3` has three genes to try with the example BAMs (#42).
+
 ## [0.8.0] - 2026-12-15
 
 ### Added
@@ -252,7 +267,8 @@ logged and replayable, and input files never modified.
 - Builds with `cargo install` into a conda environment or anywhere with Rust.
 - Prebuilt programs on each GitHub release: a static Linux x86_64 program and an Apple-silicon macOS program.
 
-[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.5.1...v0.6.0
