@@ -902,6 +902,7 @@ impl Session {
     }
 
     /// Whether a [`Job`] has been handed out and not yet finished.
+    #[cfg(test)]
     pub fn is_busy(&self) -> bool {
         self.busy.is_some()
     }

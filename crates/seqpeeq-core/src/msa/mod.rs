@@ -194,14 +194,15 @@ impl std::fmt::Debug for Alignment {
 }
 
 impl Alignment {
-    /// Open a FASTA file. Plain files are read in place; gzip is decompressed
-    /// into memory.
+    /// [`Alignment::load_with`], with nobody watching its progress.
+    #[cfg(any(test, feature = "testing"))]
     pub fn load(path: &Path) -> Result<Alignment> {
         Alignment::load_with(path, &Progress::new())
     }
 
-    /// As [`Alignment::load`], reporting how far it has got and stopping
-    /// with [`Error::Cancelled`] if `progress` is cancelled.
+    /// Open a FASTA file. Plain files are read in place; gzip is decompressed
+    /// into memory. Reports how far it has got, and stops with
+    /// [`Error::Cancelled`] if `progress` is cancelled.
     pub fn load_with(path: &Path, progress: &Progress) -> Result<Alignment> {
         Ok(Alignment::new(Source::load(path, progress)?))
     }
@@ -284,6 +285,7 @@ impl Alignment {
     }
 
     /// The length of one row; the same as [`Alignment::cols`] when aligned.
+    #[cfg(test)]
     pub fn row_len(&self, row: usize) -> usize {
         self.view.row_len(row)
     }

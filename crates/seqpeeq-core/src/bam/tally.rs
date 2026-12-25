@@ -106,12 +106,13 @@ fn walk(
     known
 }
 
-/// One read's [`edits`]: `None` when nothing says what the reference is.
+/// Where one read differs from the reference, in the order its CIGAR gives:
+/// one entry per deleted base, one per insertion. `None` when neither the
+/// reference nor its MD tag says what the reference is.
 pub type ReadEdits = Option<Vec<(u64, Edit)>>;
 
-/// Where `read` differs from the reference, in the order its CIGAR gives:
-/// one entry per deleted base, one per insertion. `None` when neither
-/// `reference` nor its MD tag says what the reference is.
+/// Where `read` differs from the reference.
+#[cfg(test)]
 pub fn edits(read: &Read, reference: Option<RefSlice<'_>>) -> ReadEdits {
     let mut out = Vec::new();
     walk(read, reference, true, |pos, _, _, edit| {
@@ -158,6 +159,7 @@ impl Counts {
     }
 
     /// Reads with the reference base here.
+    #[cfg(test)]
     pub fn matching(&self) -> u32 {
         self.reference.and_then(slot).map_or(0, |k| self.bases[k])
     }
@@ -168,6 +170,7 @@ impl Counts {
     }
 
     /// Reads with a base or a deletion here: what fractions are of.
+    #[cfg(test)]
     pub fn depth(&self) -> u32 {
         self.aligned + self.deleted
     }
@@ -293,6 +296,7 @@ impl Tally {
     /// Count `reads` (those that count towards coverage) over `start..=end`.
     /// `None` without `reference` when no counted read's MD tag said what
     /// the reference is.
+    #[cfg(test)]
     pub fn of(
         reads: &[Read],
         reference: Option<RefSlice<'_>>,
@@ -302,7 +306,10 @@ impl Tally {
         Self::count(reads, None, reference, start, end, None)
     }
 
-    /// [`Tally::of`] and each read's [`edits`], from one walk of each read.
+    /// Count `reads` (those that count towards coverage) over `start..=end`,
+    /// and find each read's [`ReadEdits`], from one walk of each read. The
+    /// tally is `None` without `reference` when no counted read's MD tag
+    /// said what the reference is.
     /// With `weights` (a sample's), read `i` also counts as `weights[i]`
     /// reads towards the [`Tally::estimate`]s.
     pub fn with_edits(
@@ -317,7 +324,7 @@ impl Tally {
         (tally, all)
     }
 
-    /// Count `reads` as [`Tally::of`] does, pushing each read's edits onto
+    /// Count `reads` as [`Tally::with_edits`] does, pushing each read's edits onto
     /// `edits` when given.
     fn count(
         reads: &[Read],

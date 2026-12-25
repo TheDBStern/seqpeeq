@@ -44,9 +44,9 @@ pub struct Sample {
 }
 
 impl BamSource {
-    /// Read `region` once: depth in bins of `bin` bases, and when `limit`
-    /// is given its reads: all of them when there are no more than that,
-    /// else an even sample of about that many.
+    /// [`BamSource::window_with`], sampled as for a stretch as wide as
+    /// `region`.
+    #[cfg(test)]
     pub fn window(
         &self,
         region: &Region,
@@ -59,7 +59,8 @@ impl BamSource {
         self.window_with(region, bin, sample, progress)
     }
 
-    /// [`BamSource::window`], its reads sampled as `sample` says.
+    /// Read `region` once: depth in bins of `bin` bases, and when `sample`
+    /// is given its reads, sampled as it says.
     pub fn window_with(
         &self,
         region: &Region,
