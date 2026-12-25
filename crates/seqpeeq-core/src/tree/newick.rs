@@ -1,12 +1,11 @@
 //! Reading and writing Newick.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-use flate2::read::MultiGzDecoder;
-
 use crate::error::{Error, Result};
+use crate::gzip::gunzip;
 use crate::progress::Progress;
 use crate::tree::{NodeId, Tree};
 use crate::write::create_text;
@@ -30,20 +29,7 @@ impl Tree {
             cause,
         };
         let mut bytes = std::fs::read(path).map_err(io)?;
-        if bytes.starts_with(&[0x1f, 0x8b]) {
-            let mut decoder = MultiGzDecoder::new(&bytes[..]);
-            let mut plain = Vec::new();
-            let mut chunk = vec![0; 1 << 20];
-            loop {
-                if progress.is_cancelled() {
-                    return Err(Error::Cancelled);
-                }
-                let read = decoder.read(&mut chunk).map_err(io)?;
-                if read == 0 {
-                    break;
-                }
-                plain.extend_from_slice(&chunk[..read]);
-            }
+        if let Some(plain) = gunzip(&bytes, path, progress)? {
             bytes = plain;
         }
         match parse_with(&bytes, progress) {
