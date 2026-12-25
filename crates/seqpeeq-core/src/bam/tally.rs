@@ -658,7 +658,7 @@ impl Tally {
             };
             indels += starts + e.inserted;
         }
-        (compared > 0.0).then(|| Summary {
+        (compared > 0.0).then_some(Summary {
             mismatch_rate: mismatches / compared,
             indels_per_kb: indels * 1000.0 / aligned,
         })
