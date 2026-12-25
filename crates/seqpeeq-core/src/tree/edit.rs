@@ -235,7 +235,7 @@ impl Tree {
         }
         let mean = |c: NodeId| {
             let (sum, count) = below[c as usize];
-            (count > 0).then(|| sum / count as f64)
+            (count > 0).then_some(sum / count as f64)
         };
         // Higher means first, then children with no scored tip.
         let before = |a: NodeId, b: NodeId| {

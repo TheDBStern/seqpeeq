@@ -21,6 +21,7 @@ pub struct Tally {
 }
 
 impl Tally {
+    #[cfg(test)]
     pub fn add(&mut self, other: Tally) {
         self.cells += other.cells;
         self.residues += other.residues;
@@ -126,6 +127,7 @@ impl Summary {
     }
 
     /// The memory held by its tables.
+    #[cfg(any(test, feature = "testing"))]
     pub fn bytes(&self) -> usize {
         self.cells.capacity() * std::mem::size_of::<[u16; 2]>()
             + self.totals.capacity() * std::mem::size_of::<Tally>()

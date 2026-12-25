@@ -261,6 +261,7 @@ impl Annotations {
     }
 
     /// Read annotations from `text`, as if from a file called `name`.
+    #[cfg(any(test, feature = "testing"))]
     pub fn from_text(
         name: &str,
         text: &str,

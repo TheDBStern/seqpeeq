@@ -93,6 +93,7 @@ impl Read {
 
     /// The reference stretches its M, = and X operations cover, inclusive,
     /// with touching stretches joined.
+    #[cfg(test)]
     pub fn blocks(&self) -> Vec<(u64, u64)> {
         blocks(self.start, &self.cigar)
     }
@@ -137,6 +138,7 @@ fn op_char(kind: OpKind) -> char {
 impl BamSource {
     /// Every record noodles' query returns for `region`, mapped or not, in
     /// file order.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn records(&self, region: &Region, progress: &Progress) -> Result<Vec<bam::Record>> {
         let mut records = Vec::new();
         self.scan(region, progress, |record| {
@@ -185,6 +187,7 @@ impl BamSource {
     }
 
     /// The mapped alignments overlapping `region`, in file order.
+    #[cfg(any(test, feature = "testing"))]
     pub fn reads(&self, region: &Region, progress: &Progress) -> Result<Vec<Read>> {
         let records = self.records(region, progress)?;
         let mut reads = Vec::with_capacity(records.len());

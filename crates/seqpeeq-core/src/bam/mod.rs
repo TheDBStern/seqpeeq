@@ -41,7 +41,7 @@ pub use region::{Region, parse_region};
 pub use stretch::{Direction, Stretch, next_start};
 pub use tally::{
     Counts, Edit, Estimate, MIN_CLIP, MIN_FRACTION, MIN_READS, ReadEdits, RefSlice, Signal,
-    SignalKind, Summary, Tally, edits,
+    SignalKind, Summary, Tally,
 };
 pub use window::{Sample, Window};
 
