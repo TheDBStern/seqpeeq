@@ -334,7 +334,7 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
         let linked = app
             .session
             .link_of(dataset.id)
-            .and_then(|id| app.session.datasets().iter().find(|d| d.id == id))
+            .and_then(|id| app.session.dataset(id))
             .map(name);
         let header = tree::header_text(&name(dataset), doc, view, linked.as_deref());
         tree::draw_tree(frame, doc, view, &header, area);
@@ -1083,12 +1083,14 @@ pub fn tab_titles(app: &App) -> Vec<String> {
 /// other file has a tab of its own.
 pub fn tab_groups(app: &App) -> Vec<Vec<usize>> {
     let datasets = app.session.datasets();
-    let at = |id: &u64| datasets.iter().position(|d| d.id == *id);
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (index, dataset) in datasets.iter().enumerate() {
         match app.session.stack_of(dataset.id) {
             Some(members) => {
-                let members: Vec<usize> = members.iter().filter_map(at).collect();
+                let members: Vec<usize> = members
+                    .iter()
+                    .filter_map(|&id| app.session.position(id))
+                    .collect();
                 if members.iter().min() == Some(&index) {
                     groups.push(members);
                 }

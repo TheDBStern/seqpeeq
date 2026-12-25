@@ -302,9 +302,7 @@ impl App {
     fn ask_pass(&mut self, id: u64, take_over: bool) -> bool {
         let Some(source) = self
             .session
-            .datasets()
-            .iter()
-            .find(|d| d.id == id)
+            .dataset(id)
             .and_then(Dataset::bam)
             .map(|b| b.source().clone())
         else {
@@ -376,9 +374,7 @@ impl App {
                 let base_level = self.bams.get(leader).is_some_and(|v| v.per_col == 1);
                 let source = self
                     .session
-                    .datasets()
-                    .iter()
-                    .find(|d| d.id == *leader)
+                    .dataset(*leader)
                     .and_then(Dataset::bam)
                     .map(|b| b.source());
                 let tracks = match (self.bams.get(leader), source) {
@@ -420,9 +416,8 @@ impl App {
         } else {
             shown
         };
-        let datasets = self.session.datasets();
         let contigs_of = |id: u64| -> &[seqpeeq_core::bam::Contig] {
-            let doc = datasets.iter().find(|d| d.id == id).and_then(Dataset::bam);
+            let doc = self.session.dataset(id).and_then(Dataset::bam);
             doc.map_or(&[], |b| b.source().contigs())
         };
         let Some(lead) = self.bams.get(&leader).map(BamView::place_now) else {
@@ -465,9 +460,7 @@ impl App {
     fn ask_window(&mut self, id: u64, take_over: bool) -> bool {
         let Some(source) = self
             .session
-            .datasets()
-            .iter()
-            .find(|d| d.id == id)
+            .dataset(id)
             .and_then(Dataset::bam)
             .map(|b| b.source().clone())
         else {
@@ -562,9 +555,7 @@ impl App {
                 let contig = view.contig;
                 if let Some(length) = self
                     .session
-                    .datasets()
-                    .iter()
-                    .find(|d| d.id == dataset)
+                    .dataset(dataset)
                     .and_then(Dataset::bam)
                     .map(|b| b.source().contigs()[contig].length)
                 {
@@ -919,9 +910,7 @@ impl App {
         let (contig, from, dir, want) = asked;
         let Some(source) = self
             .session
-            .datasets()
-            .iter()
-            .find(|d| d.id == dataset)
+            .dataset(dataset)
             .and_then(Dataset::bam)
             .map(|b| b.source().clone())
         else {
@@ -1200,8 +1189,7 @@ impl App {
                     }
                     // A press focuses the BAM under it, then acts on it.
                     MouseEventKind::Down(_) => {
-                        let datasets = self.session.datasets();
-                        if let Some(index) = datasets.iter().position(|d| d.id == member) {
+                        if let Some(index) = self.session.position(member) {
                             self.focus(index);
                         }
                     }

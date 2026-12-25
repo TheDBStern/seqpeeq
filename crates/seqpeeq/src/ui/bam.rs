@@ -700,11 +700,10 @@ pub fn draw_stack(frame: &mut Frame, app: &App, members: &[u64], area: Rect) {
     let Some((dataset, doc, view)) = app.bam() else {
         return;
     };
-    let datasets = app.session.datasets();
     let shown: Vec<_> = members
         .iter()
         .filter_map(|id| {
-            let dataset = datasets.iter().find(|d| d.id == *id)?;
+            let dataset = app.session.dataset(*id)?;
             Some((dataset, dataset.bam()?, app.bams.get(id)?))
         })
         .collect();
