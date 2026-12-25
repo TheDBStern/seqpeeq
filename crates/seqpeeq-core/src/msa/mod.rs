@@ -439,12 +439,26 @@ impl Alignment {
     ) -> Result<Vec<(usize, String)>> {
         let re = regex(pattern)?;
         check_replacement(&re, replace)?;
+        let renames = self.replace_in_names(&re, replace, 0..self.rows())?;
+        Ok(renames.unwrap_or_default())
+    }
+
+    /// `re` replaced in the names of `rows`: the names that change, or
+    /// `None` when no name matches. A name left empty is refused.
+    fn replace_in_names(
+        &self,
+        re: &Regex,
+        replace: &str,
+        rows: impl IntoIterator<Item = usize>,
+    ) -> Result<Option<Vec<(usize, String)>>> {
+        let mut matched = false;
         let mut renames = Vec::new();
-        for row in 0..self.rows() {
+        for row in rows {
             let name = self.name(row);
             if !re.is_match(name) {
                 continue;
             }
+            matched = true;
             let renamed = re.replace_all(name, replace);
             let renamed = renamed.trim();
             if renamed.is_empty() {
@@ -454,7 +468,7 @@ impl Alignment {
                 renames.push((row, renamed.to_string()));
             }
         }
-        Ok(renames)
+        Ok(matched.then_some(renames))
     }
 
     /// Give rows new names, as one undo step called `step`.
@@ -811,26 +825,9 @@ impl Alignment {
                 let re = regex(pattern)?;
                 check_replacement(&re, replace)?;
                 let rows = self.select_rows(sel)?;
-                let mut matched = false;
-                let mut renames: Vec<(usize, String)> = Vec::new();
-                for &row in &rows {
-                    let name = self.name(row);
-                    if !re.is_match(name) {
-                        continue;
-                    }
-                    matched = true;
-                    let renamed = re.replace_all(name, replace);
-                    let renamed = renamed.trim();
-                    if renamed.is_empty() {
-                        return invalid(format!("a name cannot be empty (row {})", row + 1));
-                    }
-                    if renamed != name {
-                        renames.push((row, renamed.to_string()));
-                    }
-                }
-                if !matched {
+                let Some(renames) = self.replace_in_names(&re, replace, rows)? else {
                     return invalid(format!("no selected name contains a match for '{pattern}'"));
-                }
+                };
                 if renames.is_empty() {
                     return invalid("that replacement leaves every name as it is");
                 }
