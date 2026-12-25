@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jiff::{Timestamp, Zoned};
 
 use crate::annot::Annotations;
-use crate::bam::{BamDoc, BamExport, Contig, Reference};
+use crate::bam::{BamDoc, BamExport, BamSource, Contig, Reference};
 use crate::log::stamp;
 use crate::msa::layer::Layer;
 use crate::msa::sort::{Sorted, Sorting};
@@ -631,16 +631,13 @@ impl Session {
             Command::Bam(BamCmd::Ref { file }) => {
                 self.current_bam()?;
                 let dataset = self.current_id();
-                let datasets = self
-                    .stack_of(dataset)
-                    .map_or_else(|| vec![dataset], <[u64]>::to_vec);
+                let datasets = self.stack_or_alone(dataset);
                 // Another member already holding this file lends it to the
                 // rest, so the FASTA is indexed once (as `--ref` asks after
                 // each BAM it opens). The current BAM asking again for its
                 // own file reads it again, as a BAM on its own does.
-                let held = datasets.iter().filter(|&&id| id != dataset).find_map(|id| {
-                    let doc = self.dataset(*id)?.bam()?;
-                    let reference = doc.source().reference()?;
+                let held = self.lent(&datasets, dataset, |source| {
+                    let reference = source.reference()?;
                     same_file(reference.path(), &file).then(|| reference.clone())
                 });
                 if let Some(reference) = held {
@@ -659,14 +656,11 @@ impl Session {
             Command::Bam(BamCmd::Annot { file }) => {
                 let contigs = self.current_bam()?.source().contigs().to_vec();
                 let dataset = self.current_id();
-                let datasets = self
-                    .stack_of(dataset)
-                    .map_or_else(|| vec![dataset], <[u64]>::to_vec);
+                let datasets = self.stack_or_alone(dataset);
                 // Another member already holding this file lends it to the
                 // rest, as for `bam ref`.
-                let held = datasets.iter().filter(|&&id| id != dataset).find_map(|id| {
-                    let doc = self.dataset(*id)?.bam()?;
-                    let annotations = doc.source().annotations()?;
+                let held = self.lent(&datasets, dataset, |source| {
+                    let annotations = source.annotations()?;
                     same_file(annotations.path(), &file).then(|| Arc::clone(annotations))
                 });
                 if let Some(annotations) = held {
@@ -746,70 +740,19 @@ impl Session {
             Product::Annotated {
                 datasets,
                 annotations,
-            } => {
-                let open: Vec<u64> = datasets
-                    .into_iter()
-                    .filter(|id| self.dataset(*id).is_some())
-                    .collect();
-                if open.is_empty() {
-                    return Err(Error::Invalid(
-                        "the BAM was closed while its annotations were read".to_string(),
-                    ));
-                }
-                if let Some(log) = &mut self.log {
-                    log.record(&line, None, &now)?;
-                }
-                let named = names_joined(&self.names_of(&open));
-                let mut message = String::new();
-                for (i, id) in open.iter().enumerate() {
-                    let doc = self.dataset_mut(*id);
-                    let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
-                        unreachable!("bam annot is handed out for BAMs");
-                    };
-                    // A member may hold the same contigs in another order.
-                    let own = annotations
-                        .on_contigs(bam.source().contigs())
-                        .expect("a stack's members share their contigs");
-                    let said = bam.set_annotations(own, &named);
-                    if i == 0 {
-                        message = said;
-                    }
-                }
-                self.history.push(line);
-                Ok(Outcome { message })
-            }
+            } => self.give_bams(line, &now, datasets, "annotations were", |bam, named| {
+                // A member may hold the same contigs in another order.
+                let own = annotations
+                    .on_contigs(bam.source().contigs())
+                    .expect("a stack's members share their contigs");
+                bam.set_annotations(own, named)
+            }),
             Product::Attached {
                 datasets,
                 reference,
-            } => {
-                let open: Vec<u64> = datasets
-                    .into_iter()
-                    .filter(|id| self.dataset(*id).is_some())
-                    .collect();
-                if open.is_empty() {
-                    return Err(Error::Invalid(
-                        "the BAM was closed while its reference was read".to_string(),
-                    ));
-                }
-                if let Some(log) = &mut self.log {
-                    log.record(&line, None, &now)?;
-                }
-                let named = names_joined(&self.names_of(&open));
-                let mut message = String::new();
-                for (i, id) in open.iter().enumerate() {
-                    let doc = self.dataset_mut(*id);
-                    let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
-                        unreachable!("bam ref is handed out for BAMs");
-                    };
-                    // Members share their contigs, so the first says it.
-                    let said = bam.set_reference((*reference).clone(), &named);
-                    if i == 0 {
-                        message = said;
-                    }
-                }
-                self.history.push(line);
-                Ok(Outcome { message })
-            }
+            } => self.give_bams(line, &now, datasets, "reference was", |bam, named| {
+                bam.set_reference((*reference).clone(), named)
+            }),
             Product::Opened {
                 input,
                 content,
@@ -896,6 +839,61 @@ impl Session {
                 Ok(Outcome { message })
             }
         }
+    }
+
+    /// What `get` finds in the first BAM of `members` other than `own`: a
+    /// file one member of a stack has read already, lent to the rest.
+    fn lent<T>(
+        &self,
+        members: &[u64],
+        own: u64,
+        get: impl Fn(&BamSource) -> Option<T>,
+    ) -> Option<T> {
+        members
+            .iter()
+            .filter(|&&id| id != own)
+            .find_map(|&id| get(self.dataset(id)?.bam()?.source()))
+    }
+
+    /// Finish `bam ref` or `bam annot`: record the command and `give` what
+    /// was read to each of `datasets` still open. `give` is told the names
+    /// of them all and returns the message; `read` is what was read, with
+    /// its verb, for the error when none is open any more.
+    fn give_bams(
+        &mut self,
+        line: String,
+        now: &Zoned,
+        datasets: Vec<u64>,
+        read: &str,
+        give: impl Fn(&mut BamDoc, &str) -> String,
+    ) -> Result<Outcome> {
+        let open: Vec<u64> = datasets
+            .into_iter()
+            .filter(|&id| self.dataset(id).is_some())
+            .collect();
+        if open.is_empty() {
+            return Err(Error::Invalid(format!(
+                "the BAM was closed while its {read} read"
+            )));
+        }
+        if let Some(log) = &mut self.log {
+            log.record(&line, None, now)?;
+        }
+        let named = names_joined(&self.names_of(&open));
+        let mut message = None;
+        for id in open {
+            let doc = self.dataset_mut(id);
+            let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
+                unreachable!("only BAMs are given a reference or annotations");
+            };
+            // Members share their contigs, so the first says it for all.
+            let said = give(bam, &named);
+            message.get_or_insert(said);
+        }
+        self.history.push(line);
+        Ok(Outcome {
+            message: message.unwrap_or_default(),
+        })
     }
 
     /// Whether a [`Job`] has been handed out and not yet finished.
@@ -1098,6 +1096,12 @@ impl Session {
             .map(Vec::as_slice)
     }
 
+    /// The members of the stack holding the BAM with id `id`, or that BAM
+    /// alone.
+    fn stack_or_alone(&self, id: u64) -> Vec<u64> {
+        self.stack_of(id).map_or_else(|| vec![id], <[u64]>::to_vec)
+    }
+
     /// `bam stack FILE`: put the current BAM, on its own, at the end of
     /// FILE's stack, or stack the two.
     fn stack_with(&mut self, file: &Path) -> Result<Applied> {
@@ -1127,9 +1131,7 @@ impl Session {
                 "the contigs in {my_name} differ from those in {their_name}; a stack needs the same contigs, by name and length"
             ));
         }
-        let members = self
-            .stack_of(target.id)
-            .map_or_else(|| vec![target.id], <[u64]>::to_vec);
+        let members = self.stack_or_alone(target.id);
         let names = self.names_of(&members);
         if members.len() >= STACK_LIMIT {
             return refuse(format!(
