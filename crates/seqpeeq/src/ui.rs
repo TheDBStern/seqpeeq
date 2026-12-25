@@ -945,22 +945,40 @@ fn draw_help(frame: &mut Frame, app: &App, scroll: &crate::app::Scroll, area: Re
         lines.extend(log.clone());
         lines
     };
-    let widest = |lines: &[String]| lines.iter().map(|l| l.width()).max().unwrap_or(0);
     let two = lay_out(2);
     let lines = if widest(&two) <= room && two.len() + 2 <= area.height as usize {
         two
     } else {
         lay_out(1)
     };
+    draw_popup(frame, area, page.title, &lines, scroll, |last| {
+        Line::from(format!("{last}/{} j k", lines.len())).right_aligned()
+    });
+}
+
+/// The columns the widest of `lines` takes.
+fn widest(lines: &[String]) -> usize {
+    lines.iter().map(|l| l.width()).max().unwrap_or(0)
+}
+
+/// A titled box of `lines` in the middle of `area`, scrolled. When not all
+/// of them fit, `footer`, given the number of the last line shown, is
+/// written on the bottom border. `area` is at least 5 columns by 3 rows.
+fn draw_popup<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    lines: &[String],
+    scroll: &crate::app::Scroll,
+    footer: impl FnOnce(usize) -> Line<'a>,
+) {
     let shown = lines.len().min(area.height as usize - 2);
     let max = lines.len() - shown;
     scroll.max.set(max);
     scroll.shown.set(shown);
     let top = scroll.at.min(max);
-    let total = lines.len();
     // Measured over every line, so the box keeps still as it scrolls.
-    let width = ((widest(&lines).max(page.title.width() + 2)) + 4).min(area.width as usize) as u16;
-    let lines = &lines[top..top + shown];
+    let width = (widest(lines).max(title.width() + 2) + 4).min(area.width as usize) as u16;
     let height = shown as u16 + 2;
     let popup = Rect {
         x: area.x + (area.width - width) / 2,
@@ -969,13 +987,15 @@ fn draw_help(frame: &mut Frame, app: &App, scroll: &crate::app::Scroll, area: Re
         height,
     };
     let mut block = Block::bordered()
-        .title(page.title)
+        .title(title)
         .padding(Padding::horizontal(1));
     if max > 0 {
-        block =
-            block.title_bottom(Line::from(format!("{}/{total} j k", top + shown)).right_aligned());
+        block = block.title_bottom(footer(top + shown));
     }
-    let text: Vec<Line> = lines.iter().map(|l| Line::from(l.as_str())).collect();
+    let text: Vec<Line> = lines[top..top + shown]
+        .iter()
+        .map(|l| Line::from(l.as_str()))
+        .collect();
     frame.render_widget(Clear, popup);
     frame.render_widget(Paragraph::new(text).block(block), popup);
 }
@@ -1033,33 +1053,9 @@ fn draw_command_help(frame: &mut Frame, help: &crate::app::CommandHelp, area: Re
             wrap_words(line, room, indent)
         })
         .collect();
-    let shown = (area.height as usize - 2).min(lines.len());
-    let max_scroll = lines.len() - shown;
-    help.scroll.max.set(max_scroll);
-    help.scroll.shown.set(shown);
-    let top = help.scroll.at.min(max_scroll);
-    let title_width = help.page.title.width() + 2;
-    let widest = lines.iter().map(|l| l.width()).max().unwrap_or(0);
-    let width = (widest.max(title_width) + 4).min(area.width as usize) as u16;
-    let height = shown as u16 + 2;
-    let popup = Rect {
-        x: area.x + (area.width - width) / 2,
-        y: area.y + (area.height - height) / 2,
-        width,
-        height,
-    };
-    let mut block = Block::bordered()
-        .title(help.page.title.as_str())
-        .padding(Padding::horizontal(1));
-    if max_scroll > 0 {
-        block = block.title_bottom("j k scroll  Esc close");
-    }
-    let text: Vec<Line> = lines[top..top + shown]
-        .iter()
-        .map(|l| Line::from(l.as_str()))
-        .collect();
-    frame.render_widget(Clear, popup);
-    frame.render_widget(Paragraph::new(text).block(block), popup);
+    draw_popup(frame, area, &help.page.title, &lines, &help.scroll, |_| {
+        Line::from("j k scroll  Esc close")
+    });
 }
 
 /// The tab label of each open dataset: its file name.
