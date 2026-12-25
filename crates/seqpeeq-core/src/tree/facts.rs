@@ -13,7 +13,6 @@ pub struct TreeFacts {
     /// Branches from the root.
     steps: Vec<u32>,
     reach: Vec<f32>,
-    reach_steps: Vec<u32>,
     first_tip: Vec<NodeId>,
     last_tip: Vec<NodeId>,
     /// Position in pre-order; `NONE` when not in the tree.
@@ -32,7 +31,6 @@ impl TreeFacts {
             depth: vec![0.0; slots],
             steps: vec![0; slots],
             reach: vec![0.0; slots],
-            reach_steps: vec![0; slots],
             first_tip: vec![NONE; slots],
             last_tip: vec![NONE; slots],
             order: vec![NONE; slots],
@@ -56,7 +54,6 @@ impl TreeFacts {
             if tree.is_tip(n) {
                 f.tips[at] = 1;
                 f.reach[at] = f.depth[at];
-                f.reach_steps[at] = f.steps[at];
                 f.first_tip[at] = n;
                 f.last_tip[at] = n;
                 f.total_tips += 1;
@@ -72,10 +69,8 @@ impl TreeFacts {
             if f.last_tip[p] == NONE {
                 f.last_tip[p] = f.last_tip[at];
                 f.reach[p] = f.reach[at];
-                f.reach_steps[p] = f.reach_steps[at];
             } else {
                 f.reach[p] = f.reach[p].max(f.reach[at]);
-                f.reach_steps[p] = f.reach_steps[p].max(f.reach_steps[at]);
             }
             f.first_tip[p] = f.first_tip[at];
         }
@@ -100,11 +95,6 @@ impl TreeFacts {
     /// The largest depth of a tip in the clade at `n`.
     pub fn reach(&self, n: NodeId) -> f32 {
         self.reach.get(n as usize).copied().unwrap_or(0.0)
-    }
-
-    /// The most branches between the root and a tip in the clade at `n`.
-    pub fn reach_steps(&self, n: NodeId) -> u32 {
-        self.reach_steps.get(n as usize).copied().unwrap_or(0)
     }
 
     /// The clade's top tip as drawn.
@@ -152,10 +142,7 @@ mod tests {
         assert_eq!((f.tips(t.root()), f.tips(ab), f.total_tips()), (5, 2, 5));
         assert_eq!((f.depth(n("B")), f.steps(n("B"))), (5.0, 2));
         assert_eq!(f.depth(n("C")), 1.0, "a missing length counts 0");
-        assert_eq!(
-            (f.reach(t.root()), f.reach(ab), f.reach_steps(t.root())),
-            (5.0, 5.0, 2)
-        );
+        assert_eq!((f.reach(t.root()), f.reach(ab)), (5.0, 5.0));
         assert_eq!(
             (f.first_tip(t.root()), f.last_tip(t.root())),
             (n("A"), n("E"))
@@ -185,6 +172,6 @@ mod tests {
         let t = tree(&caterpillar(200_000, ":1"));
         let f = TreeFacts::of(&t);
         assert_eq!(f.tips(t.root()), 200_001);
-        assert_eq!(f.reach_steps(t.root()), 200_000);
+        assert_eq!(f.reach(t.root()), 200_000.0);
     }
 }

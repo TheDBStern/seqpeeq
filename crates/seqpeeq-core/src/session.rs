@@ -26,8 +26,6 @@ pub enum Content {
     Msa(Box<Alignment>),
     Tree(Box<TreeDoc>),
     Bam(Box<BamDoc>),
-    /// A kind of file that has no viewer yet; only its path and size are known.
-    Unloaded,
 }
 
 /// A file opened in the session.
@@ -49,7 +47,7 @@ impl Dataset {
     pub fn msa(&self) -> Option<&Alignment> {
         match &self.content {
             Content::Msa(alignment) => Some(alignment),
-            Content::Tree(_) | Content::Bam(_) | Content::Unloaded => None,
+            Content::Tree(_) | Content::Bam(_) => None,
         }
     }
 
@@ -57,7 +55,7 @@ impl Dataset {
     pub fn tree(&self) -> Option<&TreeDoc> {
         match &self.content {
             Content::Tree(tree) => Some(tree),
-            Content::Msa(_) | Content::Bam(_) | Content::Unloaded => None,
+            Content::Msa(_) | Content::Bam(_) => None,
         }
     }
 
@@ -65,7 +63,7 @@ impl Dataset {
     pub fn bam(&self) -> Option<&BamDoc> {
         match &self.content {
             Content::Bam(bam) => Some(bam),
-            Content::Msa(_) | Content::Tree(_) | Content::Unloaded => None,
+            Content::Msa(_) | Content::Tree(_) => None,
         }
     }
 
@@ -74,7 +72,7 @@ impl Dataset {
         match &self.content {
             Content::Msa(alignment) => alignment.is_modified(),
             Content::Tree(tree) => tree.is_modified(),
-            Content::Bam(_) | Content::Unloaded => false,
+            Content::Bam(_) => false,
         }
     }
 
@@ -1313,7 +1311,7 @@ impl Session {
                 let snapshot = match &self.datasets[index].content {
                     Content::Msa(alignment) => Snapshot::Msa(alignment.snapshot()),
                     Content::Tree(tree) => Snapshot::Tree(tree.snapshot()),
-                    Content::Bam(_) | Content::Unloaded => continue,
+                    Content::Bam(_) => continue,
                 };
                 snapshots.push((index, snapshot));
             }
@@ -1381,7 +1379,7 @@ impl Session {
             (Content::Msa(alignment), false) => alignment.redo_pair(),
             (Content::Tree(tree), true) => tree.undo_pair(),
             (Content::Tree(tree), false) => tree.redo_pair(),
-            (Content::Bam(_) | Content::Unloaded, _) => None,
+            (Content::Bam(_), _) => None,
         }
     }
 
@@ -1657,7 +1655,7 @@ impl Session {
                 (Content::Msa(alignment), false) => alignment.redo_keeps(pair.id),
                 (Content::Tree(tree), true) => tree.keeps(pair.id),
                 (Content::Tree(tree), false) => tree.redo_keeps(pair.id),
-                (Content::Bam(_) | Content::Unloaded, _) => false,
+                (Content::Bam(_), _) => false,
             };
             return Err(Error::Invalid(match (undo, keeps) {
                 (true, true) => format!("undo the later edit in {name} first"),
@@ -1676,7 +1674,7 @@ impl Session {
             Content::Msa(alignment) => alignment.redo(),
             Content::Tree(tree) if undo => tree.undo(),
             Content::Tree(tree) => tree.redo(),
-            Content::Bam(_) | Content::Unloaded => {
+            Content::Bam(_) => {
                 unreachable!("a file with an undo step has edits")
             }
         }?;
@@ -1706,7 +1704,7 @@ impl Session {
             match &mut self.datasets[index].content {
                 Content::Msa(alignment) => alignment.pair_last(pair),
                 Content::Tree(tree) => tree.pair_last(pair),
-                Content::Bam(_) | Content::Unloaded => {}
+                Content::Bam(_) => {}
             }
         }
     }
@@ -1925,7 +1923,7 @@ impl Session {
         let name = dataset.file_name();
         match &mut dataset.content {
             Content::Msa(alignment) => Ok(alignment),
-            Content::Tree(_) | Content::Bam(_) | Content::Unloaded => Err(Error::Invalid(format!(
+            Content::Tree(_) | Content::Bam(_) => Err(Error::Invalid(format!(
                 "{name} is not an alignment; switch with use N"
             ))),
         }
@@ -2091,7 +2089,7 @@ impl Session {
         let name = dataset.file_name();
         match &mut dataset.content {
             Content::Bam(bam) => Ok(bam),
-            Content::Msa(_) | Content::Tree(_) | Content::Unloaded => Err(Error::Invalid(format!(
+            Content::Msa(_) | Content::Tree(_) => Err(Error::Invalid(format!(
                 "{name} is not a BAM; switch with use N"
             ))),
         }
@@ -2105,7 +2103,7 @@ impl Session {
         let name = dataset.file_name();
         match &mut dataset.content {
             Content::Tree(tree) => Ok(tree),
-            Content::Msa(_) | Content::Bam(_) | Content::Unloaded => Err(Error::Invalid(format!(
+            Content::Msa(_) | Content::Bam(_) => Err(Error::Invalid(format!(
                 "{name} is not a tree; switch with use N"
             ))),
         }
