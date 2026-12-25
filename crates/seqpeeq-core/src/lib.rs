@@ -9,6 +9,7 @@ pub mod command;
 #[cfg(any(test, feature = "testing"))]
 pub mod demo;
 pub mod error;
+mod gzip;
 pub mod log;
 pub mod msa;
 mod pair;

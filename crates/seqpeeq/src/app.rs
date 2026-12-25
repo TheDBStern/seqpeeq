@@ -1037,12 +1037,7 @@ impl App {
 
     /// The rows the tree view of dataset `id` has on screen.
     fn tree_height(&self, id: u64) -> Option<usize> {
-        let doc = self
-            .session
-            .datasets()
-            .iter()
-            .find(|d| d.id == id)?
-            .tree()?;
+        let doc = self.session.dataset(id)?.tree()?;
         let view = self.trees.get(&id)?;
         let screen = ratatui::layout::Rect::new(0, 0, self.screen.width, self.screen.height);
         let body = ui::regions(self, screen).body;
@@ -1064,9 +1059,8 @@ impl App {
             // The counts walk every tip: work them out again only when the
             // tree or its alignment has changed.
             let key = self.session.link_of(id).and_then(|aln| {
-                let datasets = self.session.datasets();
-                let tree = datasets.iter().find(|d| d.id == id)?.tree()?.revision();
-                let msa = datasets.iter().find(|d| d.id == aln)?.msa()?.revision();
+                let tree = self.session.dataset(id)?.tree()?.revision();
+                let msa = self.session.dataset(aln)?.msa()?.revision();
                 Some((tree, aln, msa))
             });
             let link = match self.trees.get(&id) {
@@ -1074,7 +1068,7 @@ impl App {
                 _ => self.session.link_summary(id),
             };
             let fresh = !self.trees.contains_key(&id);
-            let Some(doc) = self.session.datasets().iter().find(|d| d.id == id) else {
+            let Some(doc) = self.session.dataset(id) else {
                 continue;
             };
             let Some(doc) = doc.tree() else {
@@ -1097,7 +1091,7 @@ impl App {
                 view.measure(doc);
             }
             let height = self.tree_height(id).unwrap_or(1);
-            let doc = self.session.datasets().iter().find(|d| d.id == id);
+            let doc = self.session.dataset(id);
             let (Some(doc), Some(view)) = (doc.and_then(Dataset::tree), self.trees.get_mut(&id))
             else {
                 continue;
@@ -2301,7 +2295,7 @@ impl App {
             return;
         };
         let datasets = self.session.datasets();
-        let Some(index) = datasets.iter().position(|d| d.id == linked) else {
+        let Some(index) = self.session.position(linked) else {
             return;
         };
         let Some(alignment) = datasets[index].msa() else {

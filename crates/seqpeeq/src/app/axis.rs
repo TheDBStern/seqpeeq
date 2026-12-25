@@ -496,9 +496,7 @@ impl App {
         self.refresh_overs(dataset);
         let source = self
             .session
-            .datasets()
-            .iter()
-            .find(|d| d.id == dataset)
+            .dataset(dataset)
             .and_then(Dataset::bam)
             .map(|b| b.source().clone());
         if let (false, Some(source)) = (waiting.is_empty(), source) {

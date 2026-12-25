@@ -439,12 +439,26 @@ impl Alignment {
     ) -> Result<Vec<(usize, String)>> {
         let re = regex(pattern)?;
         check_replacement(&re, replace)?;
+        let renames = self.replace_in_names(&re, replace, 0..self.rows())?;
+        Ok(renames.unwrap_or_default())
+    }
+
+    /// `re` replaced in the names of `rows`: the names that change, or
+    /// `None` when no name matches. A name left empty is refused.
+    fn replace_in_names(
+        &self,
+        re: &Regex,
+        replace: &str,
+        rows: impl IntoIterator<Item = usize>,
+    ) -> Result<Option<Vec<(usize, String)>>> {
+        let mut matched = false;
         let mut renames = Vec::new();
-        for row in 0..self.rows() {
+        for row in rows {
             let name = self.name(row);
             if !re.is_match(name) {
                 continue;
             }
+            matched = true;
             let renamed = re.replace_all(name, replace);
             let renamed = renamed.trim();
             if renamed.is_empty() {
@@ -454,7 +468,7 @@ impl Alignment {
                 renames.push((row, renamed.to_string()));
             }
         }
-        Ok(renames)
+        Ok(matched.then_some(renames))
     }
 
     /// Give rows new names, as one undo step called `step`.
@@ -675,7 +689,9 @@ impl Alignment {
         )))
     }
 
-    fn overwrite(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
+    /// What `overwrite` and `insert` both ask of the place and residues
+    /// they are given; each checks the last column itself.
+    fn check_typed(&self, row: usize, col: usize, seq: &str) -> Result<()> {
         if !self.is_aligned() {
             return invalid(NOT_ALIGNED);
         }
@@ -691,6 +707,11 @@ impl Alignment {
         if row > self.rows() {
             return invalid(format!("row {row} is past the last row ({})", self.rows()));
         }
+        Ok(())
+    }
+
+    fn overwrite(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
+        self.check_typed(row, col, seq)?;
         let last = col - 1 + seq.len();
         if last > self.cols() {
             return invalid(format!(
@@ -708,21 +729,7 @@ impl Alignment {
     }
 
     fn insert(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
-        if !self.is_aligned() {
-            return invalid(NOT_ALIGNED);
-        }
-        if row == 0 || col == 0 {
-            return invalid("positions start at 1");
-        }
-        if seq.is_empty() {
-            return invalid("--seq is empty");
-        }
-        if !seq.bytes().all(|b| b.is_ascii_graphic() && b != b'>') {
-            return invalid("--seq may hold only printable ASCII characters other than '>'");
-        }
-        if row > self.rows() {
-            return invalid(format!("row {row} is past the last row ({})", self.rows()));
-        }
+        self.check_typed(row, col, seq)?;
         if col > self.cols() + 1 {
             return invalid(format!(
                 "column {col} is past the last column ({}); {} adds at the end",
@@ -811,26 +818,9 @@ impl Alignment {
                 let re = regex(pattern)?;
                 check_replacement(&re, replace)?;
                 let rows = self.select_rows(sel)?;
-                let mut matched = false;
-                let mut renames: Vec<(usize, String)> = Vec::new();
-                for &row in &rows {
-                    let name = self.name(row);
-                    if !re.is_match(name) {
-                        continue;
-                    }
-                    matched = true;
-                    let renamed = re.replace_all(name, replace);
-                    let renamed = renamed.trim();
-                    if renamed.is_empty() {
-                        return invalid(format!("a name cannot be empty (row {})", row + 1));
-                    }
-                    if renamed != name {
-                        renames.push((row, renamed.to_string()));
-                    }
-                }
-                if !matched {
+                let Some(renames) = self.replace_in_names(&re, replace, rows)? else {
                     return invalid(format!("no selected name contains a match for '{pattern}'"));
-                }
+                };
                 if renames.is_empty() {
                     return invalid("that replacement leaves every name as it is");
                 }

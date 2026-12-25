@@ -14,6 +14,7 @@ use crate::elsewhere::{ElsewhereList, Group, Via};
 use crate::palette;
 use crate::read_axis::{AxisLine, AxisView, Found, Kind, Placement, Segment};
 use crate::ui::bam::nice;
+use crate::ui::{dim, put};
 
 /// Where the parts of the axis view go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,10 +24,6 @@ pub struct AxisLayout {
     pub labels: Rect,
     pub bars: Rect,
     pub details: Rect,
-}
-
-fn dim() -> Style {
-    Style::new().add_modifier(Modifier::DIM)
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -194,12 +191,6 @@ pub fn axis_details(axis: &AxisView, contigs: &[Contig]) -> String {
         ));
     }
     parts.join(" · ")
-}
-
-fn put(buf: &mut Buffer, x: u16, y: u16, ch: char, style: Style) {
-    if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
-        cell.set_char(ch).set_style(style);
-    }
 }
 
 /// The read bases column `col` covers.

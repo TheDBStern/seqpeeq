@@ -5,14 +5,14 @@
 //! untidy records are copied.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io;
 use std::ops::{Deref, Range};
 use std::path::Path;
 
-use flate2::read::MultiGzDecoder;
 use memchr::{memchr, memchr3};
 use memmap2::Mmap;
 
+use crate::gzip::gunzip;
 use crate::progress::Progress;
 use crate::{Error, Result};
 
@@ -104,28 +104,9 @@ impl Source {
     }
 
     fn from_bytes(bytes: Bytes, path: &Path, progress: &Progress) -> Result<Source> {
-        // Gzip is recognised by its first two bytes, not by the file name.
-        // bgzip writes many gzip members one after another, so all are read.
-        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-            let mut decoder = MultiGzDecoder::new(&bytes[..]);
-            let mut plain = Vec::new();
-            let mut chunk = vec![0; 1 << 20];
-            loop {
-                if progress.is_cancelled() {
-                    return Err(Error::Cancelled);
-                }
-                let read = decoder.read(&mut chunk).map_err(|cause| Error::Io {
-                    path: path.to_path_buf(),
-                    cause,
-                })?;
-                if read == 0 {
-                    break;
-                }
-                plain.extend_from_slice(&chunk[..read]);
-            }
-            Bytes::Memory(plain)
-        } else {
-            bytes
+        let bytes = match gunzip(&bytes, path, progress)? {
+            Some(plain) => Bytes::Memory(plain),
+            None => bytes,
         };
         let indexed = index(&bytes, progress).map_err(|message| Error::Format {
             path: path.to_path_buf(),

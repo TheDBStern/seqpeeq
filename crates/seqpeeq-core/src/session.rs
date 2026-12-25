@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jiff::{Timestamp, Zoned};
 
 use crate::annot::Annotations;
-use crate::bam::{BamDoc, BamExport, Contig, Reference};
+use crate::bam::{BamDoc, BamExport, BamSource, Contig, Reference};
 use crate::log::stamp;
 use crate::msa::layer::Layer;
 use crate::msa::sort::{Sorted, Sorting};
@@ -573,7 +573,7 @@ impl Session {
                 let extraction =
                     self.current_alignment()?
                         .plan_extract(&rows, cols.as_ref(), wrap, &out)?;
-                let dataset = self.datasets[self.current.expect("there is a current file")].id;
+                let dataset = self.current_id();
                 let label = format!("writing {}", file_name(extraction.out()));
                 let work = Work::Extract {
                     dataset,
@@ -596,17 +596,14 @@ impl Session {
                 wrap,
             }) => {
                 let mut extraction = self.current_tree()?.plan_extract(&at, &out)?;
-                let dataset = self.datasets[self.current.expect("there is a current file")].id;
+                let dataset = self.current_id();
                 match (&seqs, wrap) {
                     (None, Some(_)) => {
                         return Err(Error::Invalid("--wrap is for --seqs".to_string()));
                     }
                     (None, None) => {}
                     (Some(seqs), wrap) => {
-                        let linked = self
-                            .links
-                            .get(&dataset)
-                            .and_then(|&id| self.datasets.iter().find(|d| d.id == id));
+                        let linked = self.links.get(&dataset).and_then(|&id| self.dataset(id));
                         let Some((linked, alignment)) = linked.and_then(|d| Some((d, d.msa()?)))
                         else {
                             return Err(Error::Invalid(
@@ -633,17 +630,14 @@ impl Session {
             }
             Command::Bam(BamCmd::Ref { file }) => {
                 self.current_bam()?;
-                let dataset = self.datasets[self.current.expect("there is a current file")].id;
-                let datasets = self
-                    .stack_of(dataset)
-                    .map_or_else(|| vec![dataset], <[u64]>::to_vec);
+                let dataset = self.current_id();
+                let datasets = self.stack_or_alone(dataset);
                 // Another member already holding this file lends it to the
                 // rest, so the FASTA is indexed once (as `--ref` asks after
                 // each BAM it opens). The current BAM asking again for its
                 // own file reads it again, as a BAM on its own does.
-                let held = datasets.iter().filter(|&&id| id != dataset).find_map(|id| {
-                    let doc = self.datasets.iter().find(|d| d.id == *id)?.bam()?;
-                    let reference = doc.source().reference()?;
+                let held = self.lent(&datasets, dataset, |source| {
+                    let reference = source.reference()?;
                     same_file(reference.path(), &file).then(|| reference.clone())
                 });
                 if let Some(reference) = held {
@@ -661,15 +655,12 @@ impl Session {
             }
             Command::Bam(BamCmd::Annot { file }) => {
                 let contigs = self.current_bam()?.source().contigs().to_vec();
-                let dataset = self.datasets[self.current.expect("there is a current file")].id;
-                let datasets = self
-                    .stack_of(dataset)
-                    .map_or_else(|| vec![dataset], <[u64]>::to_vec);
+                let dataset = self.current_id();
+                let datasets = self.stack_or_alone(dataset);
                 // Another member already holding this file lends it to the
                 // rest, as for `bam ref`.
-                let held = datasets.iter().filter(|&&id| id != dataset).find_map(|id| {
-                    let doc = self.datasets.iter().find(|d| d.id == *id)?.bam()?;
-                    let annotations = doc.source().annotations()?;
+                let held = self.lent(&datasets, dataset, |source| {
+                    let annotations = source.annotations()?;
                     same_file(annotations.path(), &file).then(|| Arc::clone(annotations))
                 });
                 if let Some(annotations) = held {
@@ -706,7 +697,7 @@ impl Session {
                     *file = beside;
                 }
                 let export = Box::new(BamExport::plan(self.current_bam()?, &cmd)?);
-                let dataset = self.datasets[self.current.expect("there is a current file")].id;
+                let dataset = self.current_id();
                 let label = format!("writing {}", file_name(export.out()));
                 return Ok(self.hand_out(label, line, Work::BamExport { dataset, export }));
             }
@@ -749,70 +740,19 @@ impl Session {
             Product::Annotated {
                 datasets,
                 annotations,
-            } => {
-                let open: Vec<u64> = datasets
-                    .into_iter()
-                    .filter(|id| self.datasets.iter().any(|d| d.id == *id))
-                    .collect();
-                if open.is_empty() {
-                    return Err(Error::Invalid(
-                        "the BAM was closed while its annotations were read".to_string(),
-                    ));
-                }
-                if let Some(log) = &mut self.log {
-                    log.record(&line, None, &now)?;
-                }
-                let named = names_joined(&self.names_of(&open));
-                let mut message = String::new();
-                for (i, id) in open.iter().enumerate() {
-                    let doc = self.datasets.iter_mut().find(|d| d.id == *id);
-                    let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
-                        unreachable!("bam annot is handed out for BAMs");
-                    };
-                    // A member may hold the same contigs in another order.
-                    let own = annotations
-                        .on_contigs(bam.source().contigs())
-                        .expect("a stack's members share their contigs");
-                    let said = bam.set_annotations(own, &named);
-                    if i == 0 {
-                        message = said;
-                    }
-                }
-                self.history.push(line);
-                Ok(Outcome { message })
-            }
+            } => self.give_bams(line, &now, datasets, "annotations were", |bam, named| {
+                // A member may hold the same contigs in another order.
+                let own = annotations
+                    .on_contigs(bam.source().contigs())
+                    .expect("a stack's members share their contigs");
+                bam.set_annotations(own, named)
+            }),
             Product::Attached {
                 datasets,
                 reference,
-            } => {
-                let open: Vec<u64> = datasets
-                    .into_iter()
-                    .filter(|id| self.datasets.iter().any(|d| d.id == *id))
-                    .collect();
-                if open.is_empty() {
-                    return Err(Error::Invalid(
-                        "the BAM was closed while its reference was read".to_string(),
-                    ));
-                }
-                if let Some(log) = &mut self.log {
-                    log.record(&line, None, &now)?;
-                }
-                let named = names_joined(&self.names_of(&open));
-                let mut message = String::new();
-                for (i, id) in open.iter().enumerate() {
-                    let doc = self.datasets.iter_mut().find(|d| d.id == *id);
-                    let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
-                        unreachable!("bam ref is handed out for BAMs");
-                    };
-                    // Members share their contigs, so the first says it.
-                    let said = bam.set_reference((*reference).clone(), &named);
-                    if i == 0 {
-                        message = said;
-                    }
-                }
-                self.history.push(line);
-                Ok(Outcome { message })
-            }
+            } => self.give_bams(line, &now, datasets, "reference was", |bam, named| {
+                bam.set_reference((*reference).clone(), named)
+            }),
             Product::Opened {
                 input,
                 content,
@@ -832,7 +772,7 @@ impl Session {
                     }
                     return Err(error);
                 }
-                let written = self.datasets.iter_mut().find(|d| d.id == dataset);
+                let written = self.dataset_mut(dataset);
                 match written.map(|d| &mut d.content) {
                     Some(Content::Msa(alignment)) if whole => alignment.mark_written(),
                     Some(Content::Tree(tree)) if whole => tree.mark_written(),
@@ -847,13 +787,13 @@ impl Session {
                 if let Some(log) = &mut self.log {
                     log.record(&line, None, &now)?;
                 }
-                let position = |id: u64| self.datasets.iter().position(|d| d.id == id);
-                let aln_at =
-                    position(dataset).expect("the session takes no command while a sort runs");
+                let aln_at = self
+                    .position(dataset)
+                    .expect("the session takes no command while a sort runs");
                 // Linked to one tree: the tree's clades are sorted, and the
                 // rows follow them.
                 let tree_at = match self.trees_linked_to(dataset).as_slice() {
-                    &[tree] if self.follow_trees => position(tree),
+                    &[tree] if self.follow_trees => self.position(tree),
                     _ => None,
                 };
                 // The tree's clades in their new order, unless they are in
@@ -901,6 +841,61 @@ impl Session {
         }
     }
 
+    /// What `get` finds in the first BAM of `members` other than `own`: a
+    /// file one member of a stack has read already, lent to the rest.
+    fn lent<T>(
+        &self,
+        members: &[u64],
+        own: u64,
+        get: impl Fn(&BamSource) -> Option<T>,
+    ) -> Option<T> {
+        members
+            .iter()
+            .filter(|&&id| id != own)
+            .find_map(|&id| get(self.dataset(id)?.bam()?.source()))
+    }
+
+    /// Finish `bam ref` or `bam annot`: record the command and `give` what
+    /// was read to each of `datasets` still open. `give` is told the names
+    /// of them all and returns the message; `read` is what was read, with
+    /// its verb, for the error when none is open any more.
+    fn give_bams(
+        &mut self,
+        line: String,
+        now: &Zoned,
+        datasets: Vec<u64>,
+        read: &str,
+        give: impl Fn(&mut BamDoc, &str) -> String,
+    ) -> Result<Outcome> {
+        let open: Vec<u64> = datasets
+            .into_iter()
+            .filter(|&id| self.dataset(id).is_some())
+            .collect();
+        if open.is_empty() {
+            return Err(Error::Invalid(format!(
+                "the BAM was closed while its {read} read"
+            )));
+        }
+        if let Some(log) = &mut self.log {
+            log.record(&line, None, now)?;
+        }
+        let named = names_joined(&self.names_of(&open));
+        let mut message = None;
+        for id in open {
+            let doc = self.dataset_mut(id);
+            let Some(Content::Bam(bam)) = doc.map(|d| &mut d.content) else {
+                unreachable!("only BAMs are given a reference or annotations");
+            };
+            // Members share their contigs, so the first says it for all.
+            let said = give(bam, &named);
+            message.get_or_insert(said);
+        }
+        self.history.push(line);
+        Ok(Outcome {
+            message: message.unwrap_or_default(),
+        })
+    }
+
     /// Whether a [`Job`] has been handed out and not yet finished.
     #[cfg(test)]
     pub fn is_busy(&self) -> bool {
@@ -909,6 +904,27 @@ impl Session {
 
     pub fn datasets(&self) -> &[Dataset] {
         &self.datasets
+    }
+
+    /// The open file with dataset id `id`.
+    pub fn dataset(&self, id: u64) -> Option<&Dataset> {
+        self.datasets.iter().find(|d| d.id == id)
+    }
+
+    /// The dataset id of the current file, for a command already known to
+    /// have one.
+    fn current_id(&self) -> u64 {
+        self.datasets[self.current.expect("there is a current file")].id
+    }
+
+    fn dataset_mut(&mut self, id: u64) -> Option<&mut Dataset> {
+        self.datasets.iter_mut().find(|d| d.id == id)
+    }
+
+    /// The index in [`Session::datasets`] of the open file with dataset id
+    /// `id`.
+    pub fn position(&self, id: u64) -> Option<usize> {
+        self.datasets.iter().position(|d| d.id == id)
     }
 
     /// The index in [`Session::datasets`] of the file that data commands
@@ -1032,8 +1048,8 @@ impl Session {
     /// many tips it has; `None` unless the ids are an open tree and an
     /// open alignment.
     pub fn shared_tips(&self, tree: u64, alignment: u64) -> Option<(usize, usize)> {
-        let doc = self.datasets.iter().find(|d| d.id == tree)?.tree()?;
-        let msa = self.datasets.iter().find(|d| d.id == alignment)?.msa()?;
+        let doc = self.dataset(tree)?.tree()?;
+        let msa = self.dataset(alignment)?.msa()?;
         let names = NameMatch::with_ids(msa, self.match_ids);
         let tree = doc.tree();
         let tips = tree.tips();
@@ -1080,6 +1096,12 @@ impl Session {
             .map(Vec::as_slice)
     }
 
+    /// The members of the stack holding the BAM with id `id`, or that BAM
+    /// alone.
+    fn stack_or_alone(&self, id: u64) -> Vec<u64> {
+        self.stack_of(id).map_or_else(|| vec![id], <[u64]>::to_vec)
+    }
+
     /// `bam stack FILE`: put the current BAM, on its own, at the end of
     /// FILE's stack, or stack the two.
     fn stack_with(&mut self, file: &Path) -> Result<Applied> {
@@ -1109,9 +1131,7 @@ impl Session {
                 "the contigs in {my_name} differ from those in {their_name}; a stack needs the same contigs, by name and length"
             ));
         }
-        let members = self
-            .stack_of(target.id)
-            .map_or_else(|| vec![target.id], <[u64]>::to_vec);
+        let members = self.stack_or_alone(target.id);
         let names = self.names_of(&members);
         if members.len() >= STACK_LIMIT {
             return refuse(format!(
@@ -1152,7 +1172,7 @@ impl Session {
     /// The file names of the open files with these ids, in order.
     fn names_of(&self, ids: &[u64]) -> Vec<String> {
         ids.iter()
-            .filter_map(|&id| self.datasets.iter().find(|d| d.id == id))
+            .filter_map(|&id| self.dataset(id))
             .map(Dataset::file_name)
             .collect()
     }
@@ -1161,7 +1181,7 @@ impl Session {
     /// that has the same contigs, if its stack has room. Returns what to
     /// add to the open's message.
     fn auto_stack(&mut self, opened: u64) -> String {
-        let Some(new) = self.datasets.iter().find(|d| d.id == opened) else {
+        let Some(new) = self.dataset(opened) else {
             return String::new();
         };
         let Some(contigs) = new.bam().map(|b| b.source().contigs()) else {
@@ -1209,7 +1229,7 @@ impl Session {
     /// a tree. Returns what to add to the open's message: the link, or a
     /// hint when the match is ambiguous or partial.
     fn auto_link(&mut self, opened: u64) -> String {
-        let Some(new) = self.datasets.iter().find(|d| d.id == opened) else {
+        let Some(new) = self.dataset(opened) else {
             return String::new();
         };
         let tree_opened = new.tree().is_some();
@@ -1237,9 +1257,7 @@ impl Session {
             let linked_to = self.trees_linked_to(alignment.id);
             if tree_opened && shared == tips && !linked_to.is_empty() {
                 let to = self
-                    .datasets
-                    .iter()
-                    .find(|d| d.id == linked_to[0])
+                    .dataset(linked_to[0])
                     .map_or_else(String::new, Dataset::file_name);
                 taken.push((alignment.file_name(), to));
                 continue;
@@ -1366,11 +1384,6 @@ impl Session {
             Command::Redo => other(self.step_pair(current, false)),
             _ => None,
         }
-    }
-
-    /// The position of the open file with dataset id `id`.
-    fn position(&self, id: u64) -> Option<usize> {
-        self.datasets.iter().position(|d| d.id == id)
     }
 
     /// The pair tag on the file's next undo (or redo) step.
@@ -1731,10 +1744,7 @@ impl Session {
 
     /// `; rows follow t.nwk` when the tree with id `tree` is kept in step.
     fn follows_note(&self, tree: u64) -> String {
-        match (
-            self.kept_in_step(tree),
-            self.datasets.iter().find(|d| d.id == tree),
-        ) {
+        match (self.kept_in_step(tree), self.dataset(tree)) {
             (Some(_), Some(doc)) => format!("; rows follow {}", doc.file_name()),
             _ => String::new(),
         }
@@ -1779,8 +1789,8 @@ impl Session {
             let Some(aln_id) = self.kept_in_step(tree_id) else {
                 continue;
             };
-            let find = |id: u64| self.datasets.iter().position(|d| d.id == id);
-            let (Some(tree_at), Some(aln_at)) = (find(tree_id), find(aln_id)) else {
+            let (Some(tree_at), Some(aln_at)) = (self.position(tree_id), self.position(aln_id))
+            else {
                 continue;
             };
             let (Some(doc), Some(alignment)) =
@@ -1945,8 +1955,8 @@ impl Session {
     /// `None` when it is not linked.
     pub fn link_summary(&self, tree: u64) -> Option<LinkSummary> {
         let alignment = *self.links.get(&tree)?;
-        let doc = self.datasets.iter().find(|d| d.id == tree)?.tree()?;
-        let msa = self.datasets.iter().find(|d| d.id == alignment)?.msa()?;
+        let doc = self.dataset(tree)?.tree()?;
+        let msa = self.dataset(alignment)?.msa()?;
         let names = NameMatch::with_ids(msa, self.match_ids);
         let tree = doc.tree();
         let matched = tree
@@ -1966,7 +1976,7 @@ impl Session {
         let tree_set = &self.datasets[self.current?];
         let tree = tree_set.tree()?.tree();
         let aln_id = self.links.get(&tree_set.id)?;
-        let alignment = self.datasets.iter().find(|d| d.id == *aln_id)?.msa()?;
+        let alignment = self.dataset(*aln_id)?.msa()?;
         let names = NameMatch::with_ids(alignment, self.match_ids);
         let tips = tree.tips();
         let mut has_tip = vec![false; alignment.rows()];
@@ -2054,7 +2064,7 @@ impl Session {
                 tree.file_name()
             )));
         };
-        let alignment = self.datasets.iter().find(|d| d.id == aln_id);
+        let alignment = self.dataset(aln_id);
         Ok(Applied {
             message: format!(
                 "unlinked {} from {}{}",
