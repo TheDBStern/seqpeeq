@@ -689,7 +689,9 @@ impl Alignment {
         )))
     }
 
-    fn overwrite(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
+    /// What `overwrite` and `insert` both ask of the place and residues
+    /// they are given; each checks the last column itself.
+    fn check_typed(&self, row: usize, col: usize, seq: &str) -> Result<()> {
         if !self.is_aligned() {
             return invalid(NOT_ALIGNED);
         }
@@ -705,6 +707,11 @@ impl Alignment {
         if row > self.rows() {
             return invalid(format!("row {row} is past the last row ({})", self.rows()));
         }
+        Ok(())
+    }
+
+    fn overwrite(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
+        self.check_typed(row, col, seq)?;
         let last = col - 1 + seq.len();
         if last > self.cols() {
             return invalid(format!(
@@ -722,21 +729,7 @@ impl Alignment {
     }
 
     fn insert(&mut self, row: usize, col: usize, seq: &str) -> Result<Applied> {
-        if !self.is_aligned() {
-            return invalid(NOT_ALIGNED);
-        }
-        if row == 0 || col == 0 {
-            return invalid("positions start at 1");
-        }
-        if seq.is_empty() {
-            return invalid("--seq is empty");
-        }
-        if !seq.bytes().all(|b| b.is_ascii_graphic() && b != b'>') {
-            return invalid("--seq may hold only printable ASCII characters other than '>'");
-        }
-        if row > self.rows() {
-            return invalid(format!("row {row} is past the last row ({})", self.rows()));
-        }
+        self.check_typed(row, col, seq)?;
         if col > self.cols() + 1 {
             return invalid(format!(
                 "column {col} is past the last column ({}); {} adds at the end",
