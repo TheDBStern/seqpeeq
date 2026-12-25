@@ -18,6 +18,7 @@ use crate::bam_view::{
     read_kind, same_annotations,
 };
 use crate::palette;
+use crate::ui::{dim, put};
 
 /// Where each row of the BAM tab goes. A row not shown has no height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -423,12 +424,6 @@ pub fn strip_span(i: u16, width: u16, length: u64) -> (u64, u64) {
     (a, ((i + 1) * length / width).max(a))
 }
 
-fn put(buf: &mut Buffer, x: u16, y: u16, ch: char, style: Style) {
-    if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
-        cell.set_char(ch).set_style(style);
-    }
-}
-
 /// The reference base at each position the view can show, from the
 /// reference read with the window or else from the reads' MD tags.
 fn reference_bases(view: &BamView, length: u64) -> HashMap<u64, u8> {
@@ -769,10 +764,6 @@ pub fn draw_stack(frame: &mut Frame, app: &App, members: &[u64], area: Rect) {
     }
     draw_details(buf, layout.details, view, source);
     place_cursor(frame, app, area, view, focused_reads, layout.ruler);
-}
-
-fn dim() -> Style {
-    Style::new().add_modifier(Modifier::DIM)
 }
 
 /// The file name a dataset is shown by, as on its tab.

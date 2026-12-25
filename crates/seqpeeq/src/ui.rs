@@ -15,6 +15,7 @@ use crate::bam_view::Over;
 use std::ops::Range;
 
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -250,6 +251,13 @@ fn window(text: &str, cursor: usize, width: usize) -> (&str, usize) {
 
 fn dim() -> Style {
     Style::new().add_modifier(Modifier::DIM)
+}
+
+/// Write one character at `x`, `y`; nothing outside the buffer.
+fn put(buf: &mut Buffer, x: u16, y: u16, ch: char, style: Style) {
+    if let Some(cell) = buf.cell_mut(Position::new(x, y)) {
+        cell.set_char(ch).set_style(style);
+    }
 }
 
 fn draw_tabs(frame: &mut Frame, app: &App, area: Rect) {
