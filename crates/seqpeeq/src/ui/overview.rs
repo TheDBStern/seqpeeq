@@ -130,7 +130,8 @@ pub fn draw_overview(
             let found = view.search.as_ref().is_some_and(|search| {
                 search.revision == alignment.revision() && search.any_in(first..last)
             });
-            let mut style = Style::new();
+            // The name shown is the first sequence's, and so is its color.
+            let mut style = look.name(first);
             if found {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }
@@ -300,6 +301,7 @@ mod tests {
             all: None,
             shades: None,
             sites: &[],
+            clades: &[],
         };
         let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
         for (zoom, scale) in levels.iter().enumerate().skip(1) {
@@ -336,6 +338,7 @@ mod tests {
                 all: Some(&all),
                 shades,
                 sites: &[],
+                clades: &[],
             };
             let started = Instant::now();
             terminal

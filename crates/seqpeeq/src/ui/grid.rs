@@ -8,6 +8,7 @@ use ratatui::style::{Modifier, Style};
 use seqpeeq_core::{Alignment, Comparison, Conservation, Shades, Site, Target};
 use unicode_width::UnicodeWidthChar;
 
+use crate::clades::CladeColor;
 use crate::msa_view::{Cell, Colouring, MsaView, Pending, Shape};
 use crate::palette;
 
@@ -272,12 +273,21 @@ pub struct Look<'a> {
     pub shades: Option<Shades>,
     /// The grouping sites, to mark on the ruler, ascending.
     pub sites: &'a [Site],
+    /// The clade color of each row's name; empty when there are none.
+    pub clades: &'a [Option<CladeColor>],
 }
 
 /// What stands over the columns of a grouping site.
 const SITE: &str = "▼";
 
 impl Look<'_> {
+    /// The style of `row`'s name before it is marked in any way: the color
+    /// of its clade in the linked tree, if it has one.
+    pub(super) fn name(&self, row: usize) -> Style {
+        let color = self.clades.get(row).copied().flatten();
+        color.map_or(Style::new(), palette::clade)
+    }
+
     /// Mark the cells of `ruler` that hold part of a grouping site, the
     /// first of them starting at column `left` and each `per_cell` wide.
     pub(super) fn mark_sites(
@@ -418,7 +428,7 @@ fn draw_band(
             let found = view.search.as_ref().is_some_and(|search| {
                 search.revision == alignment.revision() && search.is_match(row)
             });
-            let mut style = Style::new();
+            let mut style = look.name(row);
             if found {
                 style = style.add_modifier(Modifier::UNDERLINED);
             }

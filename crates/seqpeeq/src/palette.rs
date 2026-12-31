@@ -189,6 +189,15 @@ pub fn mark(alphabet: Alphabet, mark: Mark, shades: Option<Shades>, selected: bo
     }
 }
 
+/// The colors of clades, in the order they are given: far apart one after
+/// another, and readable as text on a dark or a light ground.
+pub const CLADES: [u8; 8] = [33, 208, 35, 170, 160, 37, 136, 99];
+
+/// A clade's branches and names.
+pub fn clade(color: crate::clades::CladeColor) -> Style {
+    Style::new().fg(Color::Indexed(CLADES[color as usize % CLADES.len()]))
+}
+
 /// The gene track's exons and introns.
 pub const GENE: Color = Color::Indexed(75);
 
