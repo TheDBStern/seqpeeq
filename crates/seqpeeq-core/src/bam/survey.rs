@@ -435,7 +435,7 @@ impl BamSource {
             reads += before.1;
             bases += before.2;
         }
-        Ok((reads > 0).then(|| bases as f64 / reads as f64))
+        Ok((reads > 0).then_some(bases as f64 / reads as f64))
     }
 
     /// Read what covers the window `region` into `seen`. Returns the
