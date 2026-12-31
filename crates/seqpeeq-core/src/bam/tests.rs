@@ -491,6 +491,7 @@ fn coverage_answers_jumps_only_where_it_is_final() {
         contig: 0,
         bins: vec![],
         covered: vec![(101, 150), (156, 165), (301, 350)],
+        aligned: 110,
         done_to: 400,
     };
     let n = |from, dir, want| partial.next_start(1000, from, dir, want);

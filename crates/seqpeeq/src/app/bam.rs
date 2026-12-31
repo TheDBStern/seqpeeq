@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bam_view::{
-    ContigList, ContigSort, GeneDetails, ReadId, pass_bin, same_annotations, serves, zoom_levels,
+    ContigList, GeneDetails, ReadId, pass_bin, same_annotations, serves, zoom_levels,
 };
 use crate::ui::bam::BamHit;
 use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -195,6 +195,14 @@ impl App {
             .collect();
         self.bams.retain(|id, _| open.contains(id));
         self.passes.retain(|(id, _), _| open.contains(id));
+        self.surveys.retain(|id, survey| {
+            let keep = open.contains(id);
+            if let (false, Some((_, progress))) = (keep, &survey.running) {
+                progress.cancel();
+            }
+            keep
+        });
+        self.sync_survey();
         if let Some((id, _, progress)) = &self.passing
             && !open.contains(id)
         {
@@ -635,10 +643,7 @@ impl App {
                 return;
             }
             KeyCode::Char('c') => {
-                if let Some((dataset, doc, _)) = self.bam() {
-                    let list = ContigList::new(dataset.id, doc.source().contigs());
-                    self.mode = Mode::Contigs(Box::new(list));
-                }
+                self.open_contig_list();
                 return;
             }
             _ => {}
@@ -1087,10 +1092,7 @@ impl App {
             KeyCode::PageUp => list.cursor = list.cursor.saturating_sub(visible),
             KeyCode::PageDown => list.cursor += visible,
             KeyCode::Tab => {
-                list.sort = match list.sort {
-                    ContigSort::Name => ContigSort::Reads,
-                    ContigSort::Reads => ContigSort::Name,
-                };
+                list.sort = list.next_sort();
                 start_over(list);
             }
             KeyCode::Char('a') if ctrl => {
@@ -1484,6 +1486,12 @@ impl App {
         }
         match coverage {
             Ok(coverage) => {
+                if finished && let Some(doc) = self.session.dataset(dataset).and_then(Dataset::bam)
+                {
+                    let length = doc.source().contigs()[contig].length;
+                    let measure = coverage.measure(length);
+                    self.contig_measured(dataset, contig, Ok(measure));
+                }
                 self.passes.insert((dataset, contig), coverage);
             }
             Err(Error::Cancelled) => {
@@ -1502,6 +1510,7 @@ impl App {
 pub(crate) mod tests {
     use super::*;
     use crate::app::tests::settle;
+    use crate::bam_view::ContigSort;
     use crate::bam_view::zoom_levels;
     use crate::worker::perform;
     use seqpeeq_core::bam::testing::{bam_from_sam, fixture, ref_bases};
@@ -3919,6 +3928,107 @@ c1\t.\tgene\t950\t990\t.\t+\t.\tID=g4;Name=c3
         click(&mut app, at);
         assert_eq!(the_list(&app).cursor, 0);
         assert_eq!(view(&app).contig, 0);
+    }
+
+    // Measuring the contigs of the list.
+
+    fn survey(app: &App) -> &crate::app::survey::Survey {
+        &app.surveys[&id(app)]
+    }
+
+    /// The survey asked for, taken off the queue.
+    fn take_survey(app: &mut App) -> Option<Request> {
+        app.pump();
+        let at = |r: &Request| matches!(r, Request::Survey { .. });
+        let i = app.outbox.iter().position(at)?;
+        Some(app.outbox.remove(i))
+    }
+
+    #[test]
+    fn the_contig_list_measures_every_contig_with_reads() {
+        let (mut app, _dir) = with_bam();
+        assert!(!app.surveys.values().any(|s| s.running.is_some()));
+        press(&mut app, KeyCode::Char('c'));
+        assert_eq!(survey(&app).measures.len(), 1, "c1 from its own pass");
+        settle(&mut app);
+        let survey = survey(&app);
+        assert!(survey.complete && survey.running.is_none());
+        assert_eq!(survey.measures.len(), 2, "c3 has no reads");
+        // 230 aligned bases on c1 and 110 on c2, over 1,800; 200 and 110
+        // positions.
+        let (depth, breadth, estimated) = survey.whole.unwrap();
+        assert!((depth - 340.0 / 1800.0).abs() < 1e-6, "{depth}");
+        assert!((breadth - 310.0 / 1800.0).abs() < 1e-9, "{breadth}");
+        assert!(!estimated);
+        press(&mut app, KeyCode::Tab);
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(the_list(&app).sort, ContigSort::Depth);
+    }
+
+    #[test]
+    fn closing_the_contig_list_stops_measuring_and_opening_it_goes_on() {
+        let (mut app, _dir) = with_multi();
+        press(&mut app, KeyCode::Char('c'));
+        let first = take_survey(&mut app).expect("a survey");
+        assert!(app.wants_tick());
+        press(&mut app, KeyCode::Esc);
+        assert!(take_survey(&mut app).is_none());
+        assert!(first.progress().is_cancelled());
+        assert!(survey(&app).running.is_none());
+
+        press(&mut app, KeyCode::Char('c'));
+        let second = take_survey(&mut app).expect("another survey");
+        // The first one's end, late, is not the second one's.
+        perform(first, &mut |done| app.handle_done(done));
+        assert!(survey(&app).running.is_some());
+        perform(second, &mut |done| app.handle_done(done));
+        settle(&mut app);
+        assert!(survey(&app).complete);
+
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Char('c'));
+        assert!(take_survey(&mut app).is_none(), "all of it is known");
+    }
+
+    #[test]
+    fn a_contig_read_whole_stays_over_an_estimate() {
+        let (mut app, _dir) = with_bam();
+        let id = id(&app);
+        let exact = survey(&app).measures[&0].clone();
+        let mut rough = exact.clone();
+        rough.estimated = true;
+        app.contig_measured(id, 0, Ok(rough.clone()));
+        assert_eq!(survey(&app).measures[&0], exact);
+        app.contig_measured(id, 1, Ok(rough));
+        go(&mut app, "c2");
+        settle(&mut app);
+        assert!(!survey(&app).measures[&1].estimated, "its pass is exact");
+    }
+
+    #[test]
+    fn a_contig_that_cannot_be_read_is_marked_and_not_tried_again() {
+        let (mut app, dir) = with_bam();
+        press(&mut app, KeyCode::Char('c'));
+        std::fs::remove_file(dir.path().join("reads.bam")).unwrap();
+        settle(&mut app);
+        assert!(survey(&app).failed.contains(&1));
+        assert!(survey(&app).complete && survey(&app).whole.is_none());
+        assert!(app.status.contains("reads.bam"), "{}", app.status);
+        let screen = crate::ui::tests::rows(&crate::ui::tests::render(&app, 80, 14));
+        assert!(
+            screen[5].contains("c2") && screen[5].contains('?'),
+            "{screen:#?}"
+        );
+    }
+
+    #[test]
+    fn the_contig_list_opens_on_the_contig_in_view() {
+        let (mut app, _dir) = with_bam();
+        go(&mut app, "c2");
+        press(&mut app, KeyCode::Char('c'));
+        assert_eq!(the_list(&app).cursor, 1);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(view(&app).contig, 1);
     }
 
     #[test]

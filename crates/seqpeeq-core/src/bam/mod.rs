@@ -12,6 +12,7 @@ mod reference;
 mod region;
 mod sample;
 mod stretch;
+mod survey;
 mod tally;
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
@@ -39,6 +40,7 @@ pub use read::{Alt, Part, Place, Read};
 pub use reference::Reference;
 pub use region::{Region, parse_region};
 pub use stretch::{Direction, Stretch, next_start};
+pub use survey::{Measure, STRIP_BINS, SurveyQueue};
 pub use tally::{
     Counts, Edit, Estimate, MIN_CLIP, MIN_FRACTION, MIN_READS, ReadEdits, RefSlice, Signal,
     SignalKind, Summary, Tally,

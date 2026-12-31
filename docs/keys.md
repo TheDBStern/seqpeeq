@@ -131,7 +131,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `g` | go to (Tab: contig) |
 | `] [` | next, prev covered |
 | `} {` | next, prev uncovered |
-| `c` | list contigs |
+| `c` | contigs, coverage |
 | `m` | mate |
 | `s` | other split part |
 | `'` | back |
@@ -157,6 +157,13 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `:CMD -h` gives command details.
 
 `g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name. With annotations attached, `g` also takes a gene's name or id, or a transcript's (`g BRCA1`), and Tab completes gene names after contig names.
+
+**The whole genome.** `c` lists contigs with their number of mapped reads, mean depth, and positions covered.
+
+Contigs with more than about 32 MB of reads are estimated from the index and a sample of reads.
+Depth and coverage estimates don't include secondary, duplicate or QC-failed reads, or deletions. The `reads` column counts every mapped read.
+
+Type to filter by name. `Tab` sorts by name or reads, and by depth or breadth once every contig is measured. `Ctrl-A` shows contigs with 0 mapped reads.
 
 **Read markings and colors:**
 

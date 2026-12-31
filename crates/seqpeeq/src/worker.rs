@@ -205,6 +205,21 @@ pub fn perform(request: Request, send: &mut dyn FnMut(Done)) {
                 finished: true,
             });
         }
+        Request::Survey {
+            dataset,
+            source,
+            queue,
+            progress,
+        } => {
+            source.survey(&queue, &progress, |contig, result| {
+                send(Done::Measured {
+                    dataset,
+                    contig,
+                    result,
+                });
+            });
+            send(Done::Surveyed { dataset, progress });
+        }
         Request::Gather {
             dataset,
             read,
