@@ -109,15 +109,8 @@ Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlin
 
 `c` sets the branch-length threshold for collapsing branches: `0` collapses only branches of length 0, and an empty line draws every branch.
 
-**Coloring clades:** `C` colors the clade or tip under the cursor, or everything picked in one color. The color is chosen
-for you: `C` again removes it, and once more gives another. `C` at the root removes every color.
-
-- A clade within a colored clade can have its own color.
-- A closed clade shows a `■` for each color hidden within it.
-- In a linked alignment, sequence names have the color of their tip.
-- If you re-root within a colored clade, its tips are no longer one clade and its color is hidden. Undo, or root outside
-  it, to bring the color back.
-- Colors aren't logged, and are lost when the file is closed.
+`C` colors the selected clade or tip. The color is chosen automatically: `C` again removes it, and once more cycles to a
+new color. `C` at the root removes all colors.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
