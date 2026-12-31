@@ -160,7 +160,7 @@ Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `
 
 **The whole genome.** `c` lists contigs with their number of mapped reads, mean depth, and positions covered.
 
-Contigs with more than about 32 MB of reads are estimated from the index.
+Contigs with more than about 32 MB of reads are estimated from the index and a sample of reads.
 Depth and coverage estimates don't include secondary, duplicate or QC-failed reads, or deletions. The `reads` column counts every mapped read.
 
 Type to filter by name. `Tab` sorts by name or reads, and by depth or breadth once every contig is measured. `Ctrl-A` shows contigs with 0 mapped reads.
