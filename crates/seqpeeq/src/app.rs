@@ -13,11 +13,12 @@ use seqpeeq_core::bam::{
 };
 use seqpeeq_core::{
     Alignment, Command, Comparison, Conservation, Dataset, Error, Finished, HelpPage, Job, MsaCmd,
-    NodeId, NodeSel, Progress, Ranges, Session, Site, Started, Summary, Target, TreeCmd, TreeDoc,
-    View, help_request, summary_block,
+    NameMatch, NodeId, NodeSel, Progress, Ranges, Session, Site, Started, Summary, Target, TreeCmd,
+    TreeDoc, View, help_request, summary_block,
 };
 
 use crate::bam_view::{BamView, Loaded, Want};
+use crate::clades::{CladeColor, Toggled};
 use crate::line::{History, LineEdit};
 use crate::msa_view::{
     Axis, Cell, Colouring, MsaView, Pending, Picked, Region, Search, SelKind, Shape, Typed,
@@ -441,6 +442,14 @@ pub struct Busy {
     queued: bool,
 }
 
+/// The clade color of each row of one state of an alignment.
+struct RowColors {
+    /// What they were worked out for: the tree, its revision, when it was
+    /// last colored, and the alignment's revision.
+    key: (u64, u64, u64, u64),
+    rows: Vec<Option<CladeColor>>,
+}
+
 pub struct App {
     pub session: Session,
     pub mode: Mode,
@@ -465,6 +474,11 @@ pub struct App {
     pub views: HashMap<u64, MsaView>,
     /// Where the user is in each open tree, by [`Dataset::id`].
     pub trees: HashMap<u64, TreeView>,
+    /// The clade color of each row of an alignment linked to a tree with
+    /// colored clades, by [`Dataset::id`].
+    row_colors: HashMap<u64, RowColors>,
+    /// Counts the times `C` was pressed, to tell which tree was last.
+    colorings: u64,
     /// The largest alignment, in residues, to count on the spot.
     pub inline_cells: usize,
     /// The newest count of each alignment's columns, by [`Dataset::id`].
@@ -540,6 +554,8 @@ impl App {
             screen: Size::new(80, 24),
             views: HashMap::new(),
             trees: HashMap::new(),
+            row_colors: HashMap::new(),
+            colorings: 0,
             inline_cells: INLINE_CELLS,
             conserved: HashMap::new(),
             counting: None,
@@ -1126,6 +1142,12 @@ impl App {
                 let (tree, facts) = drawn(doc, short.as_deref());
                 view.repair(tree, facts, doc.revision());
                 view.measure(doc);
+                let hidden = view.clades.locate(doc.tree(), doc.facts());
+                if hidden > 0 {
+                    let colors = if hidden == 1 { "color" } else { "colors" };
+                    self.status
+                        .push_str(&format!("; {hidden} clade {colors} hidden"));
+                }
             }
             let height = self.tree_height(id).unwrap_or(1);
             let doc = self.session.dataset(id);
@@ -1148,6 +1170,62 @@ impl App {
                 view.refit(tree, facts, height);
             }
         }
+        self.sync_row_colors();
+    }
+
+    /// Keep the rows of each linked alignment in the colors of their tips,
+    /// working them out again only when either file or the colors change.
+    /// Of several trees linked to one alignment, the last colored counts.
+    fn sync_row_colors(&mut self) {
+        let App {
+            session,
+            trees,
+            row_colors,
+            ..
+        } = self;
+        let mut colored: HashMap<u64, (u64, u64)> = HashMap::new();
+        for (&id, view) in trees.iter().filter(|(_, view)| !view.clades.is_empty()) {
+            if let Some(alignment) = session.link_of(id) {
+                let last = colored.entry(alignment).or_default();
+                *last = (*last).max((view.colored_at, id));
+            }
+        }
+        row_colors.retain(|id, _| colored.contains_key(id));
+        for (id, (colored_at, tree_id)) in colored {
+            let (Some(alignment), Some(doc)) = (
+                session.dataset(id).and_then(Dataset::msa),
+                session.dataset(tree_id).and_then(Dataset::tree),
+            ) else {
+                continue;
+            };
+            let key = (tree_id, doc.revision(), colored_at, alignment.revision());
+            if row_colors.get(&id).is_some_and(|known| known.key == key) {
+                continue;
+            }
+            let matched = NameMatch::with_ids(alignment, session.matches_ids());
+            let (tree, clades) = (doc.tree(), &trees[&tree_id].clades);
+            let mut rows = vec![None; alignment.rows()];
+            for tip in tree.tips() {
+                if let Some(color) = clades.color(tip) {
+                    for &row in matched.rows(tree.label(tip).unwrap_or_default()) {
+                        rows[row] = Some(color);
+                    }
+                }
+            }
+            row_colors.insert(id, RowColors { key, rows });
+        }
+    }
+
+    /// The clade color of each row of the visible alignment; empty when no
+    /// tree colors it.
+    pub fn row_colors(&self) -> &[Option<CladeColor>] {
+        self.alignment()
+            .and_then(|(alignment, _)| {
+                let id = self.session.datasets()[self.active].id;
+                let known = self.row_colors.get(&id)?;
+                (known.key.3 == alignment.revision()).then_some(&known.rows[..])
+            })
+            .unwrap_or_default()
     }
 
     /// Scroll the visible alignment just enough to show its cursor.
@@ -2251,6 +2329,7 @@ impl App {
                 let text = view.threshold.map(|most| most.to_string());
                 self.open_prompt(PromptKind::Collapse, &text.unwrap_or_default());
             }
+            KeyCode::Char('C') => self.color_clades(),
             KeyCode::Char('t') => self.tree_target(),
             KeyCode::Char('v') => view.pick_only(view.cursor),
             KeyCode::Char(' ') => view.toggle_pick(view.cursor),
@@ -2370,7 +2449,7 @@ impl App {
             revision: alignment.revision(),
             names: Some(Arc::new(names)),
         };
-        let matched = seqpeeq_core::NameMatch::with_ids(alignment, self.session.matches_ids());
+        let matched = NameMatch::with_ids(alignment, self.session.matches_ids());
         let matches = search.rows_matched(&matched);
         if matches.is_empty() {
             let file = datasets[index].path.file_name().unwrap_or_default();
@@ -2446,6 +2525,36 @@ impl App {
             format!("target: {}", ui::tree::tip_name(tree, n))
         };
         view.measure(doc);
+        self.status = status;
+    }
+
+    /// `C`: color the picked clades, or the cursor's, or take their color
+    /// off; at the root, take every color off.
+    fn color_clades(&mut self) {
+        let at = self.colorings + 1;
+        let Some((doc, view)) = self.tree_view_mut() else {
+            return;
+        };
+        let (tree, facts) = (doc.tree(), doc.facts());
+        let targets = match &view.picked[..] {
+            [] => vec![view.cursor],
+            picked => picked.to_vec(),
+        };
+        let what = match targets[..] {
+            [n] if tree.is_tip(n) => ui::tree::tip_name(tree, n).to_string(),
+            [n] => format!("{} tips", facts.tips(n)),
+            _ => format!("{} picks", targets.len()),
+        };
+        let status = match view.clades.toggle(tree, facts, &targets) {
+            Toggled::Colored(_) => format!("colored {what}; C again removes the color"),
+            Toggled::Removed => format!("color removed from {what}"),
+            Toggled::Cleared => "all clade colors removed".to_string(),
+            Toggled::Nothing => {
+                "error: C colors a clade or a tip; this is the whole tree".to_string()
+            }
+        };
+        view.colored_at = at;
+        self.colorings = at;
         self.status = status;
     }
 
@@ -6405,6 +6514,147 @@ mod tests {
         assert_eq!(last(&app), "msa delete-rows --rows 1,3");
     }
 
+    /// Each row of the alignment `a.fa`, second open, with its clade color.
+    fn row_colors_of(app: &mut App) -> String {
+        run_typed(app, "use 2");
+        let (alignment, _) = app.alignment().expect("the alignment's tab is visible");
+        let colors = app.row_colors();
+        let rows: Vec<String> = (0..alignment.rows())
+            .map(|row| {
+                let color = colors.get(row).copied().flatten();
+                let color = color.map_or("-".to_string(), |c| c.to_string());
+                format!("{}{color}", alignment.name(row))
+            })
+            .collect();
+        let rows = rows.join(" ");
+        to_tree_tab(app);
+        rows
+    }
+
+    #[test]
+    fn capital_c_colors_a_clade_and_says_so() {
+        let (mut app, _dir) = with_tree(T6);
+        let (logged, revision) = (
+            app.session.history().len(),
+            app.tree().unwrap().1.revision(),
+        );
+        let ab = parent_of(&app, "A");
+        put_cursor_on(&mut app, ab);
+        type_str(&mut app, "C");
+        assert_eq!(app.status, "colored 2 tips; C again removes the color");
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "B")), Some(0));
+        type_str(&mut app, "C");
+        assert_eq!(app.status, "color removed from 2 tips");
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "B")), None);
+        put_cursor(&mut app, "F");
+        type_str(&mut app, " ");
+        put_cursor(&mut app, "C");
+        type_str(&mut app, " C");
+        assert_eq!(app.status, "colored 2 picks; C again removes the color");
+        app.handle_event(&press(KeyCode::Esc));
+        type_str(&mut app, "C");
+        assert_eq!(app.status, "color removed from C");
+        put_cursor_root(&mut app);
+        type_str(&mut app, "C");
+        assert_eq!(app.status, "all clade colors removed");
+        type_str(&mut app, "C");
+        assert_eq!(
+            app.status,
+            "error: C colors a clade or a tip; this is the whole tree"
+        );
+        // A view of the file, not a change to it.
+        assert_eq!(app.session.history().len(), logged);
+        assert_eq!(app.tree().unwrap().1.revision(), revision);
+        assert!(!app.session.datasets()[0].is_modified());
+    }
+
+    #[test]
+    fn a_reroot_within_a_colored_clade_says_the_color_is_hidden() {
+        let (mut app, _dir) = with_tree(T6);
+        select_node(&mut app, "C", "D");
+        type_str(&mut app, "C");
+        app.handle_event(&press(KeyCode::Esc));
+        put_cursor(&mut app, "C");
+        type_str(&mut app, "o");
+        assert!(
+            app.status.starts_with("rerooted ") && app.status.ends_with("; 1 clade color hidden"),
+            "{}",
+            app.status
+        );
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "C")), None);
+        type_str(&mut app, "u");
+        assert!(!app.status.contains("hidden"), "{}", app.status);
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "C")), Some(0));
+    }
+
+    #[test]
+    fn a_clade_on_a_collapsed_branch_still_colors_its_tips() {
+        let (mut app, _dir) = with_tree("((A:1,B:1):0,(C:1,D:1):1);");
+        type_str(&mut app, "c");
+        clear_prompt_and_type(&mut app, "");
+        enter(&mut app);
+        select_node(&mut app, "A", "B");
+        type_str(&mut app, "C");
+        type_str(&mut app, "c0");
+        enter(&mut app);
+        let short = tree_view(&app).short.clone().unwrap();
+        assert_eq!(short.collapsed.as_ref().unwrap().hidden, 1);
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "A")), Some(0));
+        assert_eq!(tree_view(&app).clades.color(tip_of(&app, "C")), None);
+        render_rows(&app, 80, 12);
+    }
+
+    #[test]
+    fn a_clades_color_reaches_its_sequences_and_follows_edits() {
+        let (mut app, dir) = with_tree("((A,B),(C,D),X);");
+        link_alignment(
+            &mut app,
+            &dir,
+            ">A one\nAA\n>B\nCC\n>C\nCC\n>D\nCC\n>Y\nTT\n",
+        );
+        assert_eq!(row_colors_of(&mut app), "A one- B- C- D- Y-");
+        select_node(&mut app, "A", "B");
+        type_str(&mut app, "C");
+        put_cursor(&mut app, "D");
+        type_str(&mut app, "vC");
+        assert_eq!(row_colors_of(&mut app), "A one0 B0 C- D1 Y-");
+        // From the alignment's side: the clades and the rows move.
+        run_typed(&mut app, "use 2");
+        run_typed(&mut app, "msa sort --by identity");
+        assert_eq!(row_colors_of(&mut app), "C- D1 B0 A one0 Y-");
+        run_typed(&mut app, "tree prune --tip B --seqs");
+        assert_eq!(row_colors_of(&mut app), "C- D1 A one0 Y-");
+        run_typed(&mut app, "undo");
+        assert_eq!(row_colors_of(&mut app), "C- D1 B0 A one0 Y-");
+        run_typed(&mut app, "tree unlink");
+        assert_eq!(row_colors_of(&mut app), "C- D- B- A one- Y-");
+    }
+
+    #[test]
+    fn of_two_linked_trees_the_last_colored_counts() {
+        let (mut app, dir) = with_tree("((A,B),(C,D));");
+        link_alignment(&mut app, &dir, ">A\nAA\n>B\nCC\n>C\nCC\n>D\nCC\n");
+        let other = dir.path().join("u.nwk");
+        fs::write(&other, "((A,C),(B,D));").unwrap();
+        run_typed(&mut app, &format!("open {}", other.display()));
+        run_typed(&mut app, "tree link a.fa");
+        select_node(&mut app, "A", "C");
+        type_str(&mut app, "C");
+        assert_eq!(row_colors_of(&mut app).matches('0').count(), 2);
+        select_node(&mut app, "D", "D");
+        type_str(&mut app, "C");
+        let colors = row_colors_of(&mut app);
+        assert!(
+            colors.contains("D0") && colors.matches('0').count() == 1,
+            "{colors}"
+        );
+        // Without colors in the first tree, the second's show again.
+        put_cursor_root(&mut app);
+        app.handle_event(&press(KeyCode::Esc));
+        type_str(&mut app, "C");
+        assert!(row_colors_of(&mut app).contains("C0"));
+    }
+
     #[test]
     fn a_marks_rows_matched_by_id() {
         let (mut app, dir) = with_tree("((A,B),(C,X));");
@@ -6542,6 +6792,16 @@ mod tests {
         let (mut app, dir) = with_tree(&text);
         let fasta: String = (0..1000).map(|i| format!(">t{i}\nACGT\n")).collect();
         link_alignment(&mut app, &dir, &fasta);
+        // A tip in a color, and the lower half of the ladder in another.
+        for (name, gesture) in [("t999999", "C"), ("t500000", "hC")] {
+            put_cursor(&mut app, name);
+            let started = Instant::now();
+            type_str(&mut app, gesture);
+            println!("{gesture}: {:?}", started.elapsed());
+            assert!(app.status.starts_with("colored "), "{}", app.status);
+            assert!(started.elapsed() < crate::time_budget(1000));
+        }
+        put_cursor(&mut app, "t0");
         for tab in ["use 1", "use 2"] {
             run_typed(&mut app, tab);
             let mut slowest = std::time::Duration::ZERO;

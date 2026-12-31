@@ -2,6 +2,7 @@
 
 mod app;
 mod bam_view;
+mod clades;
 mod elsewhere;
 mod line;
 mod msa_view;

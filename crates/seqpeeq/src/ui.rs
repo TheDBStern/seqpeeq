@@ -309,6 +309,7 @@ fn draw_body(frame: &mut Frame, app: &App, area: Rect) {
                 .and_then(|compared| compared.sites.as_ref())
                 .filter(|sites| sites.group.is_some())
                 .map_or(&[], |sites| &sites.list),
+            clades: app.row_colors(),
         };
         if view.zoom > 0 {
             overview::draw_overview(frame, alignment, view, look, app.summary(), area);
@@ -779,6 +780,7 @@ const HELP_TREE: &[HelpRow] = &[
     ("+ - z", "zoom"),
     ("b", "branch lengths"),
     ("c", "collapse branches"),
+    ("C", "color clades"),
     ("t", "distances to this tip"),
     ("/", "find"),
     ("n N", "next, previous"),
@@ -1244,6 +1246,51 @@ pub(crate) mod tests {
         assert!(!info_text(&app).1.contains("unsaved"));
         run(&mut app, "tree ladderize --reverse");
         assert!(info_text(&app).1.contains("unsaved"));
+    }
+
+    #[test]
+    fn names_take_their_clades_color_and_residues_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (fa, nwk) = (dir.path().join("a.fa"), dir.path().join("t.nwk"));
+        let seq = "ACGT".repeat(50);
+        std::fs::write(&fa, format!(">a\n{seq}\n>b\n{seq}\n>c\n{seq}\n")).unwrap();
+        std::fs::write(&nwk, "((a,b),c);").unwrap();
+        let mut app = with_file(fa.to_str().unwrap());
+        app.enqueue(Command::Open {
+            path: nwk,
+            kind: None,
+        });
+        settle(&mut app);
+        let blue = palette::clade(0).fg.unwrap();
+        // The colors of the names, and those of everything beside them.
+        let colors = |app: &App| {
+            let terminal = render(app, 60, 12);
+            let buffer = terminal.backend().buffer();
+            let names: Vec<_> = (2..5).map(|y| buffer[(2, y)].fg == blue).collect();
+            let rest: Vec<_> = (2..5)
+                .flat_map(|y| (28..60).map(move |x| (x, y)))
+                .map(|at| (buffer[at].fg, buffer[at].bg))
+                .collect();
+            (names, rest)
+        };
+        run(&mut app, "use 1");
+        settle(&mut app);
+        let (_, before) = colors(&app);
+        run(&mut app, "use 2");
+        // From a up to its clade.
+        keys(&mut app, "hC");
+        assert!(app.status.starts_with("colored 2 tips"), "{}", app.status);
+        run(&mut app, "use 1");
+        settle(&mut app);
+        assert_eq!(colors(&app), (vec![true, true, false], before));
+        // Zoomed out, the names keep their colors.
+        keys(&mut app, "-");
+        settle(&mut app);
+        assert!(app.alignment().unwrap().1.zoom > 0);
+        assert_eq!(colors(&app).0, [true, true, false]);
+        // A selected name is drawn as selected.
+        keys(&mut app, "+V");
+        assert_eq!(colors(&app).0, [false, true, false]);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::clades::Clades;
 use seqpeeq_core::{Collapsed, Distances, LinkSummary, NodeId, Tree, TreeDoc, TreeFacts};
 
 /// The longest branch drawn as none until `c` says otherwise: programs
@@ -131,6 +132,10 @@ pub struct TreeView {
     /// Those distances, worked out by [`TreeView::measure`]; `None` while
     /// the target is not in the tree.
     pub distances: Option<Arc<Distances>>,
+    /// The clades colored with `C`.
+    pub clades: Clades,
+    /// When a clade was last colored or uncolored, against other trees.
+    pub colored_at: u64,
     pub search: Option<TreeSearch>,
     pub found: Option<NodeId>,
     /// In drawing order, top to bottom.
@@ -296,6 +301,8 @@ impl TreeView {
             short: None,
             target: None,
             distances: None,
+            clades: Clades::default(),
+            colored_at: 0,
             search: None,
             found: None,
             rows: Vec::new(),

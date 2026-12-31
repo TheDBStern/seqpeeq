@@ -10,6 +10,7 @@ use seqpeeq_core::{NodeId, Tree, TreeDoc, length_text};
 use unicode_width::UnicodeWidthStr;
 
 use super::grid::fit;
+use crate::clades::CladeColor;
 use crate::palette;
 use crate::tree_view::{Row, TreeView};
 
@@ -44,7 +45,10 @@ pub fn tree_layout(area: Rect, doc: &TreeDoc, view: &TreeView) -> TreeLayout {
     let end = (view.top + rows.height as usize).min(view.rows.len());
     let widest = view.rows[view.top.min(end)..end]
         .iter()
-        .map(|row| row_text(doc, view, row).width() + row_note(doc, view, row).width())
+        .map(|row| {
+            let squares = squares_width(&row_squares(doc, view, row));
+            row_text(doc, view, row).width() + row_note(doc, view, row).width() + squares
+        })
         .max()
         .unwrap_or(0);
     let width = area.width as usize;
@@ -219,6 +223,8 @@ fn line_char(bits: u8) -> Option<char> {
 /// The lines of the tree on screen, as the directions each cell joins.
 struct Lines {
     bits: Vec<u8>,
+    /// The clade color of each cell.
+    colors: Vec<Option<CladeColor>>,
     /// The first row on screen.
     top: usize,
     height: usize,
@@ -229,6 +235,20 @@ impl Lines {
     fn set(&mut self, x: usize, y: usize, b: u8) {
         if y >= self.top && y < self.top + self.height && x < self.width {
             self.bits[(y - self.top) * self.width + x] |= b;
+        }
+    }
+
+    fn paint(&mut self, x: usize, y: usize, color: Option<CladeColor>) {
+        if y >= self.top && y < self.top + self.height && x < self.width {
+            self.colors[(y - self.top) * self.width + x] = color;
+        }
+    }
+
+    /// Color a branch from `from` to `to`, but not the cell at `from`: it
+    /// is on the line of the node above.
+    fn paint_branch(&mut self, from: usize, to: usize, y: usize, color: Option<CladeColor>) {
+        for x in from + 1..=to {
+            self.paint(x, y, color);
         }
     }
 
@@ -281,6 +301,7 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
     let on_screen = |y: usize| y >= top && y < top + height;
     let mut lines = Lines {
         bits: vec![0u8; height * width],
+        colors: vec![None; height * width],
         top,
         height,
         width,
@@ -293,6 +314,7 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
             lines.set(from, y, RIGHT);
         } else {
             lines.branch(from, to, y, LEFT | RIGHT);
+            lines.paint_branch(from, to, y, view.clades.color(view.rows[y].node));
         }
     }
     for (&n, o) in &g.open {
@@ -309,10 +331,32 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
             lines.set(o.x, y, b);
         }
     }
+    if !view.clades.is_empty() {
+        // In a ladder deeper than the screen is wide, nodes share a column:
+        // the lowest is painted last, so every frame shows the same one.
+        let mut open: Vec<(&NodeId, &Open)> = g.open.iter().collect();
+        open.sort_unstable_by_key(|&(&n, _)| doc.facts().order(n));
+        for (&n, o) in open {
+            let color = view.clades.color(n);
+            let jy = view.junction.get(&n).copied().unwrap_or(o.first);
+            lines.paint_branch(o.from, o.x, jy, color);
+            for y in o.first.max(top)..=o.last.min((top + height).saturating_sub(1)) {
+                lines.paint(o.x, y, color);
+            }
+        }
+        // The branch of the clade shown starts on no line.
+        if let Some(&jy) = view.junction.get(&view.shown) {
+            lines.paint(0, jy, view.clades.color(view.shown));
+        }
+    }
     for (i, &b) in lines.bits.iter().enumerate() {
         if let Some(c) = line_char(b) {
             let (x, y) = ((i % width) as u16, (i / width) as u16);
-            buffer[(rows.x + x, rows.y + y)].set_char(c);
+            let cell = &mut buffer[(rows.x + x, rows.y + y)];
+            cell.set_char(c);
+            if let Some(color) = lines.colors[i] {
+                cell.set_style(palette::clade(color));
+            }
         }
     }
     let at = |x: usize, y: usize| Position::new(rows.x + x as u16, rows.y + (y - top) as u16);
@@ -347,13 +391,20 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         }
         let room = width - start;
         let (name, mut note) = (row_text(doc, view, &row), row_note(doc, view, &row));
+        let mut squares = row_squares(doc, view, &row);
         // The name is cut before its note, which is shown whole or not at
         // all: part of a distance reads as another distance.
-        if note.width() + name.width().min(LEAST_NAME) > room {
+        // So with the squares, which give way to the note.
+        let least = name.width().min(LEAST_NAME);
+        if note.width() + squares_width(&squares) + least > room {
+            squares.clear();
+        }
+        if note.width() + least > room {
             note.clear();
         }
-        let text = fit(&name, room - note.width());
-        let mut style = Style::new();
+        let text = fit(&name, room - note.width() - squares_width(&squares));
+        let color = view.clades.color(row.node);
+        let mut style = color.map_or(Style::new(), palette::clade);
         if view.target == Some(row.node) {
             style = style.add_modifier(Modifier::BOLD);
         }
@@ -370,7 +421,10 @@ pub fn draw_tree(frame: &mut Frame, doc: &TreeDoc, view: &TreeView, header: &str
         }
         let p = at(start, y);
         let (end, _) = buffer.set_stringn(p.x, p.y, text, room, style);
-        buffer.set_string(end, p.y, note, dim);
+        let (end, _) = buffer.set_stringn(end, p.y, note, room, dim);
+        for (i, &color) in squares.iter().enumerate() {
+            buffer.set_string(end + 2 + i as u16, p.y, SQUARE, palette::clade(color));
+        }
     }
     if view.is_open(view.cursor)
         && let Some(o) = g.open.get(&view.cursor)
@@ -509,6 +563,26 @@ pub fn row_note(doc: &TreeDoc, view: &TreeView, row: &Row) -> String {
         note.push_str(&format!("  {from}{}", distance_text(distances.nearest(n))));
     }
     note
+}
+
+/// Marks a colored clade within a closed one.
+const SQUARE: &str = "■";
+
+/// The clade colors hidden in a closed clade's row, top to bottom.
+fn row_squares(doc: &TreeDoc, view: &TreeView, row: &Row) -> Vec<CladeColor> {
+    if !row.collapsed || view.clades.is_empty() {
+        return Vec::new();
+    }
+    view.clades.inside(doc.facts(), row.node)
+}
+
+/// The columns the squares take, with the gap before them.
+fn squares_width(squares: &[CladeColor]) -> usize {
+    if squares.is_empty() {
+        0
+    } else {
+        squares.len() + 2
+    }
 }
 
 /// A tip's name, or `(unnamed)`.
@@ -801,6 +875,126 @@ mod tests {
             text = format!("(t{i},{text})");
         }
         text + ";"
+    }
+
+    /// The tree as drawn, then the same screen with each cell's clade color
+    /// in place of its character: `.` for a cell drawn without one.
+    fn draw_colors(doc: &Doc, view: &TreeView, width: u16, height: u16) -> (String, String) {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| draw_tree(frame, doc.get(), view, "", frame.area()))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let color = |x, y| {
+            let cell = &buffer[(x, y)];
+            let place = (0..palette::CLADES.len() as u8)
+                .find(|&c| palette::clade(c).fg == Some(cell.fg))
+                .map(|c| (b'0' + c) as char);
+            match cell.symbol() {
+                " " => ' ',
+                _ => place.unwrap_or('.'),
+            }
+        };
+        let colors: Vec<String> = (0..height)
+            .map(|y| {
+                let row: String = (0..width).map(|x| color(x, y)).collect();
+                row.trim_end().to_string()
+            })
+            .collect();
+        (render(doc, view, width, height), colors.join("\n"))
+    }
+
+    /// Color the smallest clade holding `a` and `b`.
+    fn color(doc: &Doc, view: &mut TreeView, a: &str, b: &str) {
+        let (tree, facts) = (doc.tree(), doc.facts());
+        let n = crate::tree_view::common_ancestor(tree, facts, tip(tree, a), tip(tree, b));
+        view.clades.toggle(tree, facts, &[n]);
+    }
+
+    #[test]
+    fn a_colored_clade_colors_its_stem_lines_and_names() {
+        let (doc, mut view, _) = laid_out("(((A,B),(C,D)),E);", 24, 10);
+        view.cursor = tip(doc.tree(), "E");
+        color(&doc, &mut view, "A", "D");
+        color(&doc, &mut view, "C", "D");
+        let (screen, colors) = draw_colors(&doc, &view, 24, 10);
+        insta::assert_snapshot!(format!("{screen}\n\n{colors}"));
+    }
+
+    #[test]
+    fn a_closed_clade_shows_the_colors_within_it() {
+        let (doc, mut view, _) = laid_out(T6, 40, 4);
+        color(&doc, &mut view, "D", "D");
+        color(&doc, &mut view, "E", "E");
+        let (screen, colors) = draw_colors(&doc, &view, 40, 4);
+        let (y, line) = screen
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains("▸ 3 tips"))
+            .unwrap_or_else(|| panic!("{screen}"));
+        assert!(line.ends_with("C … E  ■■"), "{screen}");
+        assert!(
+            colors.lines().nth(y).unwrap().ends_with(".  01"),
+            "{colors}"
+        );
+        // Its own color is on its name, and needs no square.
+        color(&doc, &mut view, "C", "E");
+        let (screen, colors) = draw_colors(&doc, &view, 40, 4);
+        assert!(screen.lines().nth(y).unwrap().ends_with("  ■■"), "{screen}");
+        assert!(
+            colors.lines().nth(y).unwrap().ends_with("2  01"),
+            "{colors}"
+        );
+    }
+
+    #[test]
+    fn squares_are_shown_whole_or_not_at_all() {
+        for width in 1..40 {
+            let (doc, mut view, _) = laid_out(T6, width, 4);
+            color(&doc, &mut view, "D", "D");
+            color(&doc, &mut view, "E", "E");
+            let (screen, _) = draw_colors(&doc, &view, width, 4);
+            let squares = screen.matches('■').count();
+            assert!(squares == 0 || squares == 2, "width {width}:\n{screen}");
+        }
+    }
+
+    #[test]
+    fn a_selection_and_a_match_win_over_a_clade_color_on_names_only() {
+        let (doc, mut view, layout) = laid_out("((A,B),C);", 30, 7);
+        view.cursor = tip(doc.tree(), "C");
+        color(&doc, &mut view, "A", "B");
+        let style = |view: &TreeView, name: &str| {
+            let mut terminal = Terminal::new(TestBackend::new(30, 7)).unwrap();
+            terminal
+                .draw(|frame| draw_tree(frame, doc.get(), view, "", frame.area()))
+                .unwrap();
+            let n = tip(doc.tree(), name);
+            let (x, y) = node_position(&layout, doc.get(), view, n).unwrap();
+            let buffer = terminal.backend().buffer();
+            (buffer[(x, y)].fg, buffer[(x + 2, y)].fg)
+        };
+        let blue = palette::clade(0).fg.unwrap();
+        assert_eq!(style(&view, "A"), (blue, blue));
+        view.pick_only(tip(doc.tree(), "A"));
+        assert_eq!(style(&view, "A"), (blue, palette::SELECTED.fg.unwrap()));
+        view.search = Some(search(doc.get(), "B"));
+        assert_eq!(style(&view, "B"), (blue, palette::MATCH.fg.unwrap()));
+    }
+
+    #[test]
+    fn a_ladder_deeper_than_the_screen_is_colored_the_same_every_time() {
+        let (doc, mut view, _) = laid_out(&caterpillar_text(60), 30, 70);
+        for (a, b) in [("t10", "t59"), ("t30", "t59"), ("t50", "t59")] {
+            color(&doc, &mut view, a, b);
+        }
+        let first = draw_colors(&doc, &view, 30, 70);
+        for _ in 0..10 {
+            // A fresh fit gives the open nodes another order in their map.
+            let mut again = view.clone();
+            refit(&doc, &mut again, 69);
+            assert_eq!(draw_colors(&doc, &again, 30, 70), first);
+        }
     }
 
     #[test]

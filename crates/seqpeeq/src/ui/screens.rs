@@ -110,6 +110,25 @@ fn scene_tree() {
             kind: None,
         },
     );
+    // Three clades colored, one of them within another.
+    let id = id(&app);
+    for [a, b] in [
+        ["Omicron_2021.5", "Omicron_2021.4"],
+        ["Alpha_2019.2", "Beta_2020.3"],
+        ["Beta_2020.4", "Beta_2020.3"],
+    ] {
+        let (_, doc, _) = app.tree().unwrap();
+        let (tree, facts) = (doc.tree(), doc.facts());
+        let tip = |name| {
+            tree.tips()
+                .into_iter()
+                .find(|&n| tree.label(n) == Some(name))
+        };
+        let (a, b) = (tip(a).unwrap(), tip(b).unwrap());
+        let clade = crate::tree_view::common_ancestor(tree, facts, a, b);
+        app.trees.get_mut(&id).unwrap().cursor = clade;
+        keys(&mut app, "C");
+    }
     check("tree", &mut app);
 }
 

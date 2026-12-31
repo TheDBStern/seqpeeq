@@ -11,6 +11,8 @@ All notable changes to seqpeeq are listed here. The format follows
 - `c` in a BAM shows the whole genome: each contig's mean depth, share of positions covered and a strip of its coverage,
   and the totals for all of them (#9). Large contigs are estimated (`~`), so that this takes seconds even on a large
   BAM. `Tab` also sorts by depth and by share covered.
+- `C` in a tree colors the clade under the cursor, or the picked clades. Sequence names in the linked alignment take the
+  color of their tip (#7).
 
 ### Changed
 

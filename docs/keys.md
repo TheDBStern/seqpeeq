@@ -86,6 +86,7 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 | `+ - z` | zoom |
 | `b` | branch lengths |
 | `c` | collapse branches |
+| `C` | color clades |
 | `t` | distances to this tip |
 | `/` | find |
 | `n N` | next, previous |
@@ -107,6 +108,9 @@ counts like any other residue, colored ![red](screens/swatches/stop.svg) red whe
 Commands: `tree extract prune reroot ladderize rename (bulk: --regex) link unlink`. `:CMD -h` gives command details.
 
 `c` sets the branch-length threshold for collapsing branches: `0` collapses only branches of length 0, and an empty line draws every branch.
+
+`C` colors the selected clade or tip. The color is chosen automatically: `C` again removes it, and once more cycles to a
+new color. `C` at the root removes all colors.
 
 **Linking:** a tree is linked to an alignment when all the tip names match the MSA names. This happens on its
 own when you open the second file, or with `p` or `:tree link`. A tip matches a sequence of the same name, or one
