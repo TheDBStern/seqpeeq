@@ -9,8 +9,8 @@ All notable changes to seqpeeq are listed here. The format follows
 ### Added
 
 - `c` in a BAM shows the whole genome: each contig's mean depth, share of positions covered and a strip of its coverage,
-  and the totals for all of them (#9). Large contigs are estimated (`~`), so that this takes seconds on any BAM. `Tab` also
-  sorts by depth and by share covered.
+  and the totals for all of them (#9). Large contigs are estimated (`~`), so that this takes seconds even on a large
+  BAM. `Tab` also sorts by depth and by share covered.
 
 ### Changed
 

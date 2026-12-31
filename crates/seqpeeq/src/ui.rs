@@ -810,7 +810,7 @@ const HELP_BAM: &[HelpRow] = &[
     ("g", "go to (Tab: contig)"),
     ("] [", "next, prev covered"),
     ("} {", "next, prev uncovered"),
-    ("c", "list contigs"),
+    ("c", "contigs, coverage"),
     ("m", "mate"),
     ("s", "other split part"),
     ("'", "back"),

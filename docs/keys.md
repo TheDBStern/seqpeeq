@@ -131,7 +131,7 @@ whose ID is the tip name: the ID is the name up to the first space or tab, so ti
 | `g` | go to (Tab: contig) |
 | `] [` | next, prev covered |
 | `} {` | next, prev uncovered |
-| `c` | list contigs |
+| `c` | contigs, coverage |
 | `m` | mate |
 | `s` | other split part |
 | `'` | back |
@@ -158,18 +158,12 @@ Commands: `bam stack unstack ref annot export-region export-reads export-ref`. `
 
 `g` takes a position on this contig, a contig name, `contig:pos` or `contig:start-end`. If a contig has ':' in its name, put it in braces like: `{HLA:01}:100`. Tab-completion works when selecting a contig name. With annotations attached, `g` also takes a gene's name or id, or a transcript's (`g BRCA1`), and Tab completes gene names after contig names.
 
-**The whole genome.** `c` lists the contigs with their mapped reads, mean depth, share of positions covered and a strip of
-coverage from end to end; Enter goes to one. The bottom edge gives the depth and coverage of all of them together. They
-are measured when the list opens, those on screen first, and until then a dimmed strip shows roughly where the reads are.
+**The whole genome.** `c` lists contigs with their number of mapped reads, mean depth, and positions covered.
 
-- A `~` marks an estimate. Contigs with more than about 32 MB of reads are estimated from the index and from short stretches
-  read along them, so that a large BAM takes seconds. Going to a contig reads all of it, and the list then has its exact
-  values.
-- Depth and coverage count what `samtools coverage` does: not secondary, duplicate or QC-failed reads, and not deletions. The
-  `reads` column counts every mapped read.
-- Each strip is scaled to its own contig's peak; compare contigs by their depth.
-- Type to filter by name. `Tab` sorts by name or reads, and by depth or share covered once every contig is measured. `Ctrl-A`
-  shows contigs with no reads.
+Contigs with more than about 32 MB of reads are estimated from the index.
+Depth and coverage estimates don't include secondary, duplicate or QC-failed reads, or deletions. The `reads` column counts every mapped read.
+
+Type to filter by name. `Tab` sorts by name or reads, and by depth or breadth once every contig is measured. `Ctrl-A` shows contigs with 0 mapped reads.
 
 **Read markings and colors:**
 
