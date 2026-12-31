@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use seqpeeq, please cite it as below."
+type: software
+title: seqpeeq
+abstract: >-
+  Lightweight terminal viewer and editor for multiple sequence alignments,
+  phylogenetic trees and mapped reads.
+authors:
+  - family-names: Stern
+    given-names: David B.
+repository-code: "https://github.com/TheDBStern/seqpeeq"
+license:
+  - MIT
+  - Apache-2.0
+keywords:
+  - bioinformatics
+  - terminal
+  - multiple sequence alignment
+  - phylogenetic tree
+  - BAM
