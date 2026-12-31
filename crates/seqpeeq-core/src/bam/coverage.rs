@@ -8,6 +8,7 @@ use noodles::csi::binning_index::index::reference_sequence::Bin;
 use crate::Result;
 use crate::bam::read::{blocks, counted, spans};
 use crate::bam::stretch::{Union, next_start};
+use crate::bam::survey::Breadth;
 use crate::bam::{BamSource, Direction, Region, Stretch};
 use crate::progress::Progress;
 
@@ -22,6 +23,9 @@ pub struct Coverage {
     pub bins: Vec<f32>,
     /// The covered stretches up to `done_to`, inclusive.
     pub covered: Vec<(u64, u64)>,
+    /// How many positions up to `done_to` have an aligned base; `covered`
+    /// also holds the deletions within reads.
+    pub aligned: u64,
     /// The last position whose coverage is final.
     pub done_to: u64,
 }
@@ -41,7 +45,7 @@ impl Coverage {
 }
 
 /// The first and last positions of bin `i` of `n` over a contig `len` long.
-fn bin_span(i: usize, n: usize, len: u64) -> (u64, u64) {
+pub(crate) fn bin_span(i: usize, n: usize, len: u64) -> (u64, u64) {
     let (i, n) = (i as u64, n as u64);
     (1 + i * len / n, (i + 1) * len / n)
 }
@@ -92,9 +96,10 @@ impl BamSource {
         progress.set_total(len);
         let mut sums = vec![0.0f64; bins];
         let mut union = Union::default();
+        let mut breadth = Breadth::new(1, len);
         let mut seen = 0;
         let mut reached = 0;
-        let snapshot = |sums: &[f64], union: &Union, done_to: u64| Coverage {
+        let snapshot = |sums: &[f64], union: &Union, aligned: u64, done_to: u64| Coverage {
             contig,
             bins: depths(sums, len),
             covered: union
@@ -103,22 +108,30 @@ impl BamSource {
                 .filter(|&&(a, _)| a <= done_to)
                 .map(|&(a, b)| (a, b.min(done_to)))
                 .collect(),
+            aligned,
             done_to,
         };
         self.scan(&region, progress, |record| {
             if let Some((start, cigar)) = counted(record)? {
                 union.push(start, &spans(start, &cigar));
                 // Depth counts aligned bases only, as samtools depth does.
-                for (a, b) in blocks(start, &cigar) {
+                let blocks = blocks(start, &cigar);
+                for &(a, b) in &blocks {
                     spread(&mut sums, len, a, b, 1.0, false);
                 }
+                breadth.push(start, &blocks);
                 if start > reached {
                     progress.add(start - reached);
                     reached = start;
                 }
                 seen += 1;
                 if seen % EVERY == 0 {
-                    each(&snapshot(&sums, &union, start - 1));
+                    each(&snapshot(
+                        &sums,
+                        &union,
+                        breadth.up_to(start - 1),
+                        start - 1,
+                    ));
                 }
             }
             Ok(true)
@@ -130,6 +143,7 @@ impl BamSource {
             contig,
             bins: depths(&sums, len),
             covered: union.finish(),
+            aligned: breadth.finish(),
             done_to: len,
         };
         each(&whole);
@@ -170,7 +184,7 @@ impl BamSource {
 
 /// The 1-based stretch a binning index's bin `id` covers; `None` for the
 /// pseudo-bin that holds counts.
-fn bin_window(id: usize, min_shift: u8, depth: u8) -> Option<(u64, u64)> {
+pub(crate) fn bin_window(id: usize, min_shift: u8, depth: u8) -> Option<(u64, u64)> {
     let mut first = 0usize;
     for level in 0..=u32::from(depth) {
         let count = 1usize << (3 * level);
@@ -200,7 +214,7 @@ fn depths(sums: &[f64], len: u64) -> Vec<f32> {
 }
 
 /// The bins of `contig` in a BAI or CSI index, by id.
-fn bins_of(index: &bam::Index, contig: usize) -> Option<Vec<(&usize, &Bin)>> {
+pub(crate) fn bins_of(index: &bam::Index, contig: usize) -> Option<Vec<(&usize, &Bin)>> {
     match index {
         bam::Index::Bai(index) => index
             .reference_sequences()

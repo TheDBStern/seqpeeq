@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ratatui::layout::Size;
-use seqpeeq_core::bam::{BamDoc, BamSource, Coverage, Direction, Read, Stretch};
+use seqpeeq_core::bam::{
+    BamDoc, BamSource, Coverage, Direction, Measure, Read, Stretch, SurveyQueue,
+};
 use seqpeeq_core::{
     Alignment, Command, Comparison, Conservation, Dataset, Error, Finished, HelpPage, Job, MsaCmd,
     NodeId, NodeSel, Progress, Ranges, Session, Site, Started, Summary, Target, TreeCmd, TreeDoc,
@@ -26,11 +28,13 @@ use crate::ui;
 use crate::ui::grid::{self, Hit};
 use crate::zoom::{self, Scale};
 
+use survey::Survey;
 use target::{Compared, Grouping};
 
 mod axis;
 pub(crate) mod bam;
 pub(crate) mod link;
+pub mod survey;
 pub(crate) mod target;
 
 pub enum Mode {
@@ -291,6 +295,13 @@ pub enum Request {
         source: BamSource,
         progress: Arc<Progress>,
     },
+    /// Measure the coverage of the contigs in a queue.
+    Survey {
+        dataset: u64,
+        source: BamSource,
+        queue: Arc<SurveyQueue>,
+        progress: Arc<Progress>,
+    },
     /// Fetch a read's mate and split parts through the index.
     Gather {
         dataset: u64,
@@ -328,6 +339,7 @@ impl Request {
             | Request::Group { progress, .. }
             | Request::Window { progress, .. }
             | Request::Pass { progress, .. }
+            | Request::Survey { progress, .. }
             | Request::Gather { progress, .. }
             | Request::Search { progress, .. }
             | Request::Jump { progress, .. } => Arc::clone(progress),
@@ -373,6 +385,18 @@ pub enum Done {
         contig: usize,
         coverage: seqpeeq_core::Result<Coverage>,
         finished: bool,
+    },
+    /// One contig measured.
+    Measured {
+        dataset: u64,
+        contig: usize,
+        result: seqpeeq_core::Result<Measure>,
+    },
+    /// A survey of contigs has ended, cancelled or not.
+    Surveyed {
+        dataset: u64,
+        /// The survey's own progress, which tells it from a later one.
+        progress: Arc<Progress>,
     },
     /// A read's mate and parts, fetched for the axis views of its name.
     Gather {
@@ -470,6 +494,9 @@ pub struct App {
     pub passing: Option<(u64, usize, Arc<Progress>)>,
     /// Passes that failed, not to be tried again.
     pub pass_failed: HashSet<(u64, usize)>,
+    /// What is known of the coverage of each open BAM's contigs, by
+    /// [`Dataset::id`].
+    pub surveys: HashMap<u64, Survey>,
     /// The window being read for a BAM view.
     pub reading: Option<bam::Reading>,
     /// A drag across a BAM's reads, while the button is held.
@@ -525,6 +552,7 @@ impl App {
             passes: HashMap::new(),
             passing: None,
             pass_failed: HashSet::new(),
+            surveys: HashMap::new(),
             reading: None,
             jumping: None,
             bam_drag: None,
@@ -818,6 +846,9 @@ impl App {
         if let Some((_, _, progress)) = &self.passing {
             progress.cancel();
         }
+        for (_, progress) in self.surveys.values().filter_map(|s| s.running.as_ref()) {
+            progress.cancel();
+        }
         if let Some(reading) = &self.reading {
             reading.progress.cancel();
         }
@@ -900,6 +931,12 @@ impl App {
                 coverage,
                 finished,
             } => self.pass_done(dataset, contig, coverage, finished),
+            Done::Measured {
+                dataset,
+                contig,
+                result,
+            } => self.contig_measured(dataset, contig, result),
+            Done::Surveyed { dataset, progress } => self.survey_done(dataset, &progress),
             Done::Jump {
                 dataset,
                 contig,
@@ -1167,6 +1204,7 @@ impl App {
             || self.comparing.is_some()
             || self.grouping.is_some()
             || self.passing.is_some()
+            || self.surveys.values().any(|s| s.running.is_some())
             || self.reading.is_some()
             || self.jumping.is_some()
             || !self.gathering.is_empty()

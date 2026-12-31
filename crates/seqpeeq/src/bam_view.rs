@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use seqpeeq_core::annot::{Annotations, Codon};
 
-use seqpeeq_core::bam::{Contig, Edit, MIN_CLIP, Place, Read, Region, Tally, Window};
+use seqpeeq_core::bam::{Contig, Edit, MIN_CLIP, Measure, Place, Read, Region, Tally, Window};
 
 use crate::line::LineEdit;
 
@@ -287,6 +287,10 @@ pub enum ContigSort {
     Name,
     /// Most mapped reads first.
     Reads,
+    /// Greatest mean depth first.
+    Depth,
+    /// Greatest share of positions covered first.
+    Breadth,
 }
 
 /// `c`: the contigs of a BAM to pick one from.
@@ -307,8 +311,12 @@ pub struct ContigList {
     /// Opened by Tab in the `g` line: what that line held, to go back to
     /// with the contig picked (Enter) or as it was (Esc).
     pub back_to: Option<String>,
+    /// The characters of the longest name.
+    pub longest: usize,
     by_name: Vec<usize>,
     by_reads: Vec<usize>,
+    /// By depth and by breadth, once every contig has been measured.
+    by_measure: Option<[Vec<usize>; 2]>,
 }
 
 /// Names compared with runs of digits as numbers: chr2 before chr10.
@@ -369,8 +377,44 @@ impl ContigList {
             top: 0,
             hidden: contigs.iter().filter(|c| c.mapped == Some(0)).count(),
             back_to: None,
+            longest: contigs
+                .iter()
+                .map(|c| c.name.chars().count())
+                .max()
+                .unwrap_or(0),
             by_name,
             by_reads,
+            by_measure: None,
+        }
+    }
+
+    /// Every contig has been measured: sort by that too from now on. The
+    /// order stays as it is found the first time, so that rows never move.
+    pub fn measured(&mut self, contigs: &[Contig], measures: &HashMap<usize, Measure>) {
+        if self.by_measure.is_some() {
+            return;
+        }
+        let by = |value: fn(&Measure) -> f64| {
+            let key = |i: usize| match measures.get(&i) {
+                Some(m) => value(m),
+                None if contigs[i].mapped == Some(0) => 0.0,
+                // One that could not be read goes last.
+                None => -1.0,
+            };
+            let mut order = self.by_name.clone();
+            order.sort_by(|&a, &b| key(b).total_cmp(&key(a)));
+            order
+        };
+        self.by_measure = Some([by(|m| m.depth), by(|m| m.breadth)]);
+    }
+
+    /// What Tab sorts by next.
+    pub fn next_sort(&self) -> ContigSort {
+        match self.sort {
+            ContigSort::Name => ContigSort::Reads,
+            ContigSort::Reads if self.by_measure.is_some() => ContigSort::Depth,
+            ContigSort::Depth => ContigSort::Breadth,
+            ContigSort::Reads | ContigSort::Breadth => ContigSort::Name,
         }
     }
 
@@ -379,6 +423,8 @@ impl ContigList {
         let order = match self.sort {
             ContigSort::Name => &self.by_name,
             ContigSort::Reads => &self.by_reads,
+            ContigSort::Depth => self.by_measure.as_ref().map_or(&self.by_name, |m| &m[0]),
+            ContigSort::Breadth => self.by_measure.as_ref().map_or(&self.by_name, |m| &m[1]),
         };
         let needle = self.filter.text().to_lowercase();
         order
@@ -1395,6 +1441,36 @@ pub(crate) mod tests {
         assert_eq!(list.rows(&contigs), [3, 1]);
         list.filter.set("X");
         assert_eq!(list.rows(&contigs), [3], "any case");
+    }
+
+    #[test]
+    fn the_contig_list_sorts_by_what_was_measured_once_it_was() {
+        let contigs = [
+            contig("c1", 1000, 7),
+            contig("c2", 500, 3),
+            contig("c3", 300, 0),
+            contig("c4", 50, 9),
+        ];
+        let measure = |depth, breadth| Measure {
+            depth,
+            breadth,
+            strip: Vec::new(),
+            estimated: false,
+        };
+        let mut list = ContigList::new(0, &contigs);
+        list.all = true;
+        list.sort = ContigSort::Reads;
+        assert_eq!(list.next_sort(), ContigSort::Name, "nothing measured yet");
+        // c4 could not be read.
+        let measures = HashMap::from([(0, measure(1.0, 0.9)), (1, measure(5.0, 0.2))]);
+        list.measured(&contigs, &measures);
+        list.sort = list.next_sort();
+        assert_eq!(list.sort, ContigSort::Depth);
+        assert_eq!(list.rows(&contigs), [1, 0, 2, 3]);
+        list.sort = list.next_sort();
+        assert_eq!(list.sort, ContigSort::Breadth);
+        assert_eq!(list.rows(&contigs), [0, 1, 2, 3]);
+        assert_eq!(list.next_sort(), ContigSort::Name);
     }
 
     #[test]

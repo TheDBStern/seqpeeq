@@ -20,6 +20,11 @@ pub(crate) fn read_hash(name: &[u8], flags: u16, start: u64) -> u64 {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
+    mix(h)
+}
+
+/// The splitmix64 finalizer: near numbers in, unrelated numbers out.
+pub(crate) fn mix(mut h: u64) -> u64 {
     h ^= h >> 30;
     h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^= h >> 27;

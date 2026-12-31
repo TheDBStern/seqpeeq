@@ -9,9 +9,12 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
 use seqpeeq_core::annot::{Annotations, Gene, Strand, effect};
-use seqpeeq_core::bam::{BamSource, Contig, Coverage, Edit, MIN_CLIP, Piece, Read, Tally, grouped};
+use seqpeeq_core::bam::{
+    BamSource, Contig, Coverage, Edit, MIN_CLIP, Piece, Read, STRIP_BINS, Tally, grouped,
+};
 use unicode_width::UnicodeWidthStr;
 
+use crate::app::survey::Survey;
 use crate::app::{App, Mode};
 use crate::bam_view::{
     BamView, ContigList, ContigSort, GenePack, Loaded, READS_WIDTH, ReadId, details, pack_genes,
@@ -507,13 +510,117 @@ pub fn contig_hit(app: &App, list: &ContigList, column: u16, row: u16) -> Contig
     }
 }
 
+/// The columns of numbers after the names in the contig list, each with
+/// its head and its width, a space before each included: all of them, or
+/// only the first two in a narrow list.
+const NUMBERS: [(&str, usize); 4] = [("length", 13), ("reads", 12), ("depth", 9), ("covered", 9)];
+/// A narrower strip than this in the contig list says too little.
+const MIN_STRIP: usize = 8;
+
+/// The width of the first `n` columns of numbers.
+fn numbers_width(n: usize) -> usize {
+    NUMBERS[..n].iter().map(|(_, w)| w).sum()
+}
+
+/// The width of the contig list's names, how many columns of numbers
+/// follow them, and the width of the strip after those, 0 for none.
+fn contig_columns(width: usize, longest: usize) -> (usize, usize, usize) {
+    // Enough of the names to tell contigs apart come first.
+    let shown = if width >= numbers_width(4) + longest.min(12) {
+        4
+    } else {
+        2
+    };
+    let room = width.saturating_sub(numbers_width(shown)).max(1);
+    let name = longest.max("name ▾".width()).min(room);
+    // A space on both sides of the strip.
+    let strip = (room - name).saturating_sub(2);
+    if shown == 4 && strip >= MIN_STRIP {
+        (name, shown, strip.min(STRIP_BINS))
+    } else {
+        (room, shown, 0)
+    }
+}
+
+/// A mean depth: `31.2×`, or `~31×` for an estimate, whose tenths say
+/// something only below 10. Not 0 when there is any.
+pub fn mean_depth(depth: f64, estimated: bool) -> String {
+    let about = if estimated { "~" } else { "" };
+    let tenths = if estimated { 10.0 } else { 100.0 };
+    if depth > 0.0 && depth < 0.1 {
+        "<0.1×".to_string()
+    } else if depth < tenths {
+        format!("{about}{depth:.1}×")
+    } else {
+        format!("{about}{}×", grouped(depth.round() as u64))
+    }
+}
+
+/// A share covered, from 0 to 1: `92.6%`, or `~93%` for an estimate.
+/// Neither 0% nor 100% unless it is exactly that.
+pub fn share_covered(share: f64, estimated: bool) -> String {
+    let percent = share * 100.0;
+    if estimated {
+        return match percent.round() {
+            p if p < 1.0 && percent > 0.0 => "<1%".to_string(),
+            p if p >= 100.0 && percent < 100.0 => ">99%".to_string(),
+            p => format!("~{p:.0}%"),
+        };
+    }
+    if percent > 0.0 && percent < 0.1 {
+        "<0.1%".to_string()
+    } else {
+        // Rounded down, so that 100.0% is all of it.
+        format!("{:.1}%", (percent * 10.0 + 1e-6).floor() / 10.0)
+    }
+}
+
+/// What is known of the whole BAM, for the contig list's bottom edge.
+fn whole_text(survey: &Survey) -> Option<String> {
+    if let Some((depth, breadth, estimated)) = survey.whole {
+        return Some(format!(
+            " all contigs: {} mean depth, {} covered ",
+            mean_depth(depth, estimated),
+            share_covered(breadth, estimated)
+        ));
+    }
+    survey.running.as_ref()?;
+    let done = survey.measures.len() + survey.failed.len();
+    Some(format!(
+        " measured {} of {} contigs ",
+        grouped(done as u64),
+        grouped(survey.total as u64)
+    ))
+}
+
+/// A contig's strip in the contig list, `width` columns of it.
+fn draw_list_strip(buf: &mut Buffer, x: u16, y: u16, width: usize, values: &[f32], style: Style) {
+    let n = values.len();
+    if n == 0 {
+        return;
+    }
+    let shown: Vec<f32> = (0..width)
+        .map(|i| {
+            let from = i * n / width;
+            let part = &values[from..((i + 1) * n / width).max(from + 1)];
+            part.iter().sum::<f32>() / part.len() as f32
+        })
+        .collect();
+    let most = shown.iter().copied().fold(0.0, f32::max);
+    for (i, &value) in shown.iter().enumerate() {
+        put(buf, x + i as u16, y, bar(value, most), style);
+    }
+}
+
 /// `c`: the contig list over the body.
 pub fn draw_contigs(frame: &mut Frame, app: &App, list: &ContigList, area: Rect) {
     use ratatui::widgets::{Block, Clear};
     let Some((_, doc, _)) = app.bam().filter(|(d, _, _)| d.id == list.dataset) else {
         return;
     };
-    let contigs = doc.source().contigs();
+    let source = doc.source();
+    let contigs = source.contigs();
+    let survey = app.surveys.get(&list.dataset);
     let rows = list.rows(contigs);
     let mut title = format!("{} contigs", grouped(rows.len() as u64));
     if !list.all && list.hidden > 0 {
@@ -522,7 +629,10 @@ pub fn draw_contigs(frame: &mut Frame, app: &App, list: &ContigList, area: Rect)
             grouped(list.hidden as u64)
         ));
     }
-    let block = Block::bordered().title(title);
+    let mut block = Block::bordered().title(title);
+    if let Some(whole) = survey.and_then(whole_text) {
+        block = block.title_bottom(whole);
+    }
     let inner = block.inner(area);
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
@@ -540,19 +650,43 @@ pub fn draw_contigs(frame: &mut Frame, app: &App, list: &ContigList, area: Rect)
         width.saturating_sub(lead.len()),
         Style::new(),
     );
-    let sorted = match list.sort {
-        ContigSort::Name => "by name (Tab: by reads)",
-        ContigSort::Reads => "by reads (Tab: by name)",
+    let next = match list.next_sort() {
+        ContigSort::Name => "Tab: by name",
+        ContigSort::Reads => "Tab: by reads",
+        ContigSort::Depth => "Tab: by depth",
+        ContigSort::Breadth => "Tab: by covered",
     };
-    let name_width = width.saturating_sub(24).max(1);
-    let line = |name: &str, length: &str, reads: &str| {
+    // Clear of the filter's text and the cursor after it.
+    if lead.len() + list.filter.text().width() + 2 + next.len() <= width {
+        let x = inner.right() - next.len() as u16;
+        buf.set_stringn(x, inner.y, next, next.len(), dim());
+    }
+
+    let (name_width, shown, strip) = contig_columns(width, list.longest);
+    let line = |name: &str, numbers: [&str; 4]| {
         let name: String = name.chars().take(name_width).collect();
-        format!("{name:<name_width$} {length:>12} {reads:>10}")
+        let mut line = format!("{name:<name_width$}");
+        for (text, (_, w)) in numbers.iter().zip(NUMBERS).take(shown) {
+            line.push_str(&format!("{text:>w$}"));
+        }
+        line
     };
     if inner.height > 1 {
-        let heads = line(&format!("name, {sorted}"), "length", "reads");
-        let dim = Style::new().add_modifier(Modifier::DIM);
-        buf.set_stringn(inner.x, inner.y + 1, heads, width, dim);
+        let sorted = [ContigSort::Reads, ContigSort::Depth, ContigSort::Breadth];
+        let head = |i: usize| match i > 0 && list.sort == sorted[i - 1] {
+            true => format!("{} ▾", NUMBERS[i].0),
+            false => NUMBERS[i].0.to_string(),
+        };
+        let name = match list.sort {
+            ContigSort::Name => "name ▾",
+            _ => "name",
+        };
+        let heads = [head(0), head(1), head(2), head(3)];
+        let mut heads = line(name, heads.each_ref().map(String::as_str));
+        if strip > 0 {
+            heads.push_str(" coverage");
+        }
+        buf.set_stringn(inner.x, inner.y + 1, heads, width, dim());
     }
     for (line_no, &i) in rows.iter().enumerate().skip(list.top) {
         let y = inner.y + 2 + (line_no - list.top) as u16;
@@ -561,18 +695,36 @@ pub fn draw_contigs(frame: &mut Frame, app: &App, list: &ContigList, area: Rect)
         }
         let c = &contigs[i];
         let reads = c.mapped.map_or("?".to_string(), grouped);
+        let measure = survey.and_then(|s| s.measures.get(&i));
+        let (depth, covered) = match measure {
+            Some(m) => (
+                mean_depth(m.depth, m.estimated),
+                share_covered(m.breadth, m.estimated),
+            ),
+            None if c.mapped == Some(0) => (mean_depth(0.0, false), share_covered(0.0, false)),
+            None if survey.is_some_and(|s| s.failed.contains(&i)) => ("?".into(), "?".into()),
+            None => ("…".into(), "…".into()),
+        };
         let style = if line_no == list.cursor {
             palette::SELECTED
         } else {
             Style::new()
         };
-        buf.set_stringn(
-            inner.x,
-            y,
-            line(&c.name, &grouped(c.length), &reads),
-            width,
-            style,
-        );
+        let text = line(&c.name, [&grouped(c.length), &reads, &depth, &covered]);
+        let text = format!("{text:<width$}");
+        buf.set_stringn(inner.x, y, text, width, style);
+        if strip > 0 {
+            let x = inner.x + (name_width + numbers_width(shown) + 1) as u16;
+            let style = style.patch(palette::DEPTH);
+            match measure {
+                Some(m) => draw_list_strip(buf, x, y, strip, &m.strip, style),
+                // Only what the index says, until it is measured.
+                None => {
+                    let sketch = source.sketch(i, strip);
+                    draw_list_strip(buf, x, y, strip, &sketch, style.patch(dim()));
+                }
+            }
+        }
     }
     let x = inner.x + (lead.len() + list.filter.text()[..list.filter.cursor()].width()) as u16;
     if x < inner.right() {
@@ -3098,6 +3250,7 @@ c1\t.\tCDS\t102\t400\t.\t+\t0\tParent=T2
                 ratatui::crossterm::event::KeyModifiers::NONE,
             ),
         ));
+        settle(&mut app);
         let terminal = render(&app, 60, 14);
         insta::assert_snapshot!(terminal.backend());
         let screen = rows(&terminal);
@@ -3107,6 +3260,52 @@ c1\t.\tCDS\t102\t400\t.\t+\t0\tParent=T2
                 .any(|r| r.contains("2 contigs (1 with no reads hidden; Ctrl-A shows them)")),
             "{screen:#?}"
         );
+    }
+
+    #[test]
+    fn the_contig_list_with_strips() {
+        let (mut app, _dir) = with_bam();
+        sized(&mut app, 90, 14);
+        app.handle_event(&ratatui::crossterm::event::Event::Key(
+            ratatui::crossterm::event::KeyEvent::new(
+                ratatui::crossterm::event::KeyCode::Char('c'),
+                ratatui::crossterm::event::KeyModifiers::NONE,
+            ),
+        ));
+        let before = rows(&render(&app, 90, 14));
+        assert!(before[5].contains('…'), "not measured yet: {before:#?}");
+        settle(&mut app);
+        insta::assert_snapshot!(render(&app, 90, 14).backend());
+    }
+
+    #[test]
+    fn the_contig_list_s_columns_fit_its_width() {
+        // Names in full and a strip; no room for a strip; then for only
+        // the length and the reads.
+        assert_eq!(contig_columns(78, 5), (6, 4, 27));
+        assert_eq!(contig_columns(200, 5).2, STRIP_BINS);
+        assert_eq!(contig_columns(58, 5), (15, 4, 0));
+        assert_eq!(contig_columns(78, 40), (35, 4, 0));
+        assert_eq!(contig_columns(40, 30), (15, 2, 0));
+        assert_eq!(contig_columns(3, 30).0, 1);
+    }
+
+    #[test]
+    fn depth_and_share_covered_say_no_more_than_is_known() {
+        assert_eq!(mean_depth(0.0, false), "0.0×");
+        assert_eq!(mean_depth(0.02, false), "<0.1×");
+        assert_eq!(mean_depth(31.24, false), "31.2×");
+        assert_eq!(mean_depth(31.24, true), "~31×");
+        assert_eq!(mean_depth(4.52, true), "~4.5×");
+        assert_eq!(mean_depth(1691.3, false), "1,691×");
+        assert_eq!(share_covered(0.0, false), "0.0%");
+        assert_eq!(share_covered(0.0002, false), "<0.1%");
+        assert_eq!(share_covered(0.2, false), "20.0%");
+        assert_eq!(share_covered(0.9999, false), "99.9%");
+        assert_eq!(share_covered(1.0, false), "100.0%");
+        assert_eq!(share_covered(0.004, true), "<1%");
+        assert_eq!(share_covered(0.926, true), "~93%");
+        assert_eq!(share_covered(0.998, true), ">99%");
     }
 
     #[test]
