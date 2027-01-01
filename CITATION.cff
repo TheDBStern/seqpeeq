@@ -9,9 +9,8 @@ authors:
   - family-names: Stern
     given-names: David B.
 repository-code: "https://github.com/TheDBStern/seqpeeq"
-license:
-  - MIT
-  - Apache-2.0
+# seqpeeq is licensed under MIT or Apache-2.0, at your option. Zenodo reads one license only.
+license: Apache-2.0
 keywords:
   - bioinformatics
   - terminal
