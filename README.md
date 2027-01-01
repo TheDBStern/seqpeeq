@@ -35,9 +35,17 @@ It's for getting things done, not making figures
 
 ## Installation
 
-### Conda environment
+### Bioconda
 
-To build seqpeeq into its own conda environment:
+seqpeeq is on [Bioconda](https://bioconda.github.io/recipes/seqpeeq/README.html), for Linux and macOS:
+
+```sh
+conda install -c conda-forge -c bioconda seqpeeq
+```
+
+### Building in a conda environment
+
+To build seqpeeq from source into its own conda environment:
 
 ```sh
 conda create -n seqpeeq -c conda-forge rust
