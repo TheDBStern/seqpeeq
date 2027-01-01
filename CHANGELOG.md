@@ -6,6 +6,12 @@ All notable changes to seqpeeq are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-31
+
+### Fixed
+
+- The citation file names one license, so that Zenodo can archive a release. seqpeeq itself is unchanged.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added
@@ -281,7 +287,8 @@ logged and replayable, and input files never modified.
 - Builds with `cargo install` into a conda environment or anywhere with Rust.
 - Prebuilt programs on each GitHub release: a static Linux x86_64 program and an Apple-silicon macOS program.
 
-[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/TheDBStern/seqpeeq/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/TheDBStern/seqpeeq/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/TheDBStern/seqpeeq/compare/v0.7.0...v0.8.0
