@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-[![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg)](https://bioconda.github.io/recipes/seqpeeq/README.html)
+[![install with bioconda](https://img.shields.io/badge/install%20with-bioconda-brightgreen.svg)](https://anaconda.org/bioconda/seqpeeq)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25855994.svg)](https://doi.org/10.5281/zenodo.25855994)
 
 **seqpeeq** is a lightweight, terminal-based viewer of the following file types:
