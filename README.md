@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25855994.svg)](https://doi.org/10.5281/zenodo.25855994)
+
 **seqpeeq** is a lightweight, terminal-based viewer of the following file types:
 - **multiple sequence alignments** (aligned FASTA)
 - **phylogenetic trees** (Newick)
@@ -33,9 +35,17 @@ It's for getting things done, not making figures
 
 ## Installation
 
-### Conda environment
+### Bioconda
 
-To build seqpeeq into its own conda environment:
+seqpeeq is on [Bioconda](https://bioconda.github.io/recipes/seqpeeq/README.html), for Linux and macOS:
+
+```sh
+conda install -c conda-forge -c bioconda seqpeeq
+```
+
+### Building in a conda environment
+
+To build seqpeeq from source into its own conda environment:
 
 ```sh
 conda create -n seqpeeq -c conda-forge rust
@@ -225,6 +235,11 @@ from disk.
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Citing
+
+Each release is archived on Zenodo. To cite seqpeeq, use [doi:10.5281/zenodo.25855994](https://doi.org/10.5281/zenodo.25855994),
+which always points to the latest version, and say which version you used.
 
 ## License
 
