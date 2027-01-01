@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25855994.svg)](https://doi.org/10.5281/zenodo.25855994)
+
 **seqpeeq** is a lightweight, terminal-based viewer of the following file types:
 - **multiple sequence alignments** (aligned FASTA)
 - **phylogenetic trees** (Newick)
@@ -225,6 +227,11 @@ from disk.
 ## Changes
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Citing
+
+Each release is archived on Zenodo. To cite seqpeeq, use [doi:10.5281/zenodo.25855994](https://doi.org/10.5281/zenodo.25855994),
+which always points to the latest version, and say which version you used.
 
 ## License
 
